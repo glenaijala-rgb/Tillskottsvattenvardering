@@ -1,4 +1,4 @@
-# Tillskottsvattenvärdering 0.3
+# Tillskottsvattenvärdering 0.3.1
 
 En lokal webbapp för samhällsekonomisk värdering av tillskottsvattenåtgärder, med sparade projekt i SQLite.
 

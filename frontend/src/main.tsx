@@ -1074,6 +1074,9 @@ function Breakdown({
       .filter(([, v]: any) => v.p50 !== 0)
       .map(([key, v]: any) => ({ name: a.name, key, value: v.p50 })),
   );
+  if (metric === "pv_benefit_categories") {
+    rows.sort((a, b) => b.value - a.value);
+  }
   const max = Math.max(1, ...rows.map((x) => Math.abs(x.value)));
   return (
     <section className="card">
@@ -2129,7 +2132,7 @@ function App() {
             Mina projekt
           </button>
           <strong className="toolbar-title">
-            Tillskottsvattenvärdering <small>0.3</small>
+            Tillskottsvattenvärdering <small>0.3.1</small>
           </strong>
           <span className={"status " + (dirty ? "unsaved" : "")}>
             {busy

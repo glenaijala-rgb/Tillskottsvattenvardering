@@ -1,6 +1,6 @@
 # Verifiering och leveransstatus
 
-Aktuell programversion: **0.3 (2026-12-08)**, beräkningsmotor **1.2.0**. Se [VERSION_0.3.md](VERSION_0.3.md) för ändringslista och aktuell verifiering (67 tester, webbläsarprov och rapportexport). Nedan bevaras tidigare metod- och verifieringsprotokoll som historiskt underlag. I 0.3 har fast P50-överföring från ARV ersatts av kopplad gammaosäkerhet; slutlig verksamhetsgranskning återstår.
+Aktuell programversion: **0.3.1 (2026-12-08)**, beräkningsmotor **1.2.0**. Se [VERSION_0.3.md](VERSION_0.3.md) för ändringslista och aktuell verifiering (67 tester, webbläsarprov och rapportexport). Version 0.3.1 sorterar nyttofördelningen i fallande ordning; produktionsbygge och webbläsarkontroll med två alternativ är godkända. Nedan bevaras tidigare metod- och verifieringsprotokoll som historiskt underlag. I 0.3 har fast P50-överföring från ARV ersatts av kopplad gammaosäkerhet; slutlig verksamhetsgranskning återstår.
 
 2026-09-17 • Lokal version 1.0.0 • Metodversion lokal-1
 

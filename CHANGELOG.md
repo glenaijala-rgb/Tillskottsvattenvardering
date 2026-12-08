@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.3.1 – 2026-12-08
+
+- Listan **Nyttornas fördelning** sorteras fallande efter belopp (P50), med den största nyttan högst upp, även när flera åtgärder jämförs.
+
 ## 0.3 – 2026-12-08
 
 - Genomförd ändringslista för Projekt, Nuläge, Åtgärder, Granska och Resultat. Menyer visar var uppgifter saknas; obligatoriska tomma fält får en ljusröd markering.
