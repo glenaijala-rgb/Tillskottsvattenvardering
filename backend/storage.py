@@ -23,16 +23,24 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as c:
-            if c.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
+            previous_version = c.execute("PRAGMA user_version").fetchone()[0]
+            if previous_version not in (0, 1, 2):
                 raise ValueError(
                     "Databasen har en annan schemaversion. Migrering krävs före start."
                 )
+            if previous_version == 1:
+                backup = self.path.with_name(self.path.name + ".before-v031-" + uuid.uuid4().hex[:8] + ".bak")
+                with sqlite3.connect(backup) as target:
+                    c.backup(target)
             c.executescript("""
             CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,area TEXT NOT NULL,updated TEXT NOT NULL,archived INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS project_revisions(project_id TEXT NOT NULL REFERENCES projects(id),revision INTEGER NOT NULL,created TEXT NOT NULL,schema_version INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(project_id,revision));
             CREATE TABLE IF NOT EXISTS calculation_runs(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,revision INTEGER NOT NULL,created TEXT NOT NULL,status TEXT NOT NULL,engine_version TEXT NOT NULL,result TEXT,error TEXT,FOREIGN KEY(project_id,revision) REFERENCES project_revisions(project_id,revision));
             CREATE INDEX IF NOT EXISTS run_project ON calculation_runs(project_id,created);
-            PRAGMA user_version=1;
+            CREATE TABLE IF NOT EXISTS sensitivity_runs(id TEXT PRIMARY KEY,base_run_id TEXT NOT NULL REFERENCES calculation_runs(id),created TEXT NOT NULL,payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS sensitivity_states(base_run_id TEXT PRIMARY KEY REFERENCES calculation_runs(id),payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS file_metadata(project_id TEXT PRIMARY KEY REFERENCES projects(id),payload TEXT NOT NULL);
+            PRAGMA user_version=2;
             """)
             c.execute(
                 "UPDATE calculation_runs SET status='failed',error='Körningen avbröts när servern stoppades.' WHERE status='running'"

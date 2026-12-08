@@ -7,8 +7,9 @@ import math
 import numpy as np
 from .catalog import BASE, ALT, CATEGORIES
 from .carbon import carbon_value, carbon_schedule, ASEK
+from .benefits import allocation, distribution
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 
 class InputError(ValueError):
@@ -83,6 +84,14 @@ def validate(p):
     if not isinstance(p.get("name"), str) or not p["name"].strip():
         errors.append("Projektnamn saknas.")
     a = p.get("analysis", {})
+    try:
+        allocation(p.get("benefit_allocation"))
+    except ValueError as error:
+        errors.paths = ["benefit_allocation"]
+        errors.append(str(error))
+    errors.paths = ["analysis.carbon_multiplier"]
+    if not finite(a.get("carbon_multiplier", 1)) or not 0 <= a.get("carbon_multiplier", 1) <= 100:
+        errors.append("Koldioxidfaktor måste vara 0–100.")
     for k, label in [
         ("start", "Startår"),
         ("end", "Slutår"),
@@ -416,6 +425,8 @@ def calculate(p):
                 "benefits": summary(pv_b),
                 "costs": summary(pv_c),
                 "probability_positive": float(np.mean(net > 0)),
+                "positive_count": int(np.count_nonzero(net > 0)),
+                "benefit_distribution": distribution({k: float(np.mean(x)) for k, x in pv_b_categories.items()}, p.get("benefit_allocation")),
                 "after": {k: summary(x) for k, x in after.items()},
                 "annual_benefits": {k: summary(x) for k, x in benefits.items()},
                 "annual_costs": {k: summary(x) for k, x in costs.items()},

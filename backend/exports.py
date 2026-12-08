@@ -8,6 +8,7 @@ import json
 
 from .catalog import BASE, ALT, CATEGORIES
 from .carbon import ASEK, carbon_schedule
+from .benefits import distribution, DESCRIPTIONS
 
 APP_VERSION = (Path(__file__).resolve().parents[1] / "VERSION").read_text().strip()
 PERCENTILES = ("p05", "p25", "p50", "p75", "p95")
@@ -118,7 +119,7 @@ def excel_report(run):
         return ws
 
     summary = sheet("Sammanfattning", "Åtgärdernas samhällsekonomiska resultat",
-        ["Åtgärd", "NNV P05, kr", "NNV P50, kr", "NNV P95, kr", "Nyttor P50, kr", "Kostnader P50, kr", "Andel NNV > 0", "Annuitet P50, kr/år"],
+        ["Åtgärd", "NNV P05, kr", "NNV P50, kr", "NNV P95, kr", "Nyttor P50, kr", "Kostnader P50, kr", "Sannolikhet för positivt nettonuvärde", "Annuitet P50, kr/år"],
         [[a["name"], a["npv"]["p05"], a["npv"]["p50"], a["npv"]["p95"], a["benefits"]["p50"], a["costs"]["p50"], a["probability_positive"], a["annuity"]["p50"]] for a in result["alternatives"]], {0:34})
     for row in range(7, summary.max_row + 1):
         summary.cell(row, 8).number_format = "0.0%"
@@ -265,6 +266,24 @@ def pdf_report(run):
             d.add(String(x(i),10,str(rows[i]["year"]),textAnchor="middle",fontSize=8,fillColor=hex_color(GREY)))
         return d
 
+    def benefit_chart(data):
+        rows = [r for r in data["categories"] if r["total"]]
+        maximum = max([r["total"] for r in rows] + [1])
+        d = Drawing(width, 70 + 37 * len(rows))
+        blue, green = hex_color("426C9C"), hex_color("4B927C")
+        for i, (actor, label, color) in enumerate((("utility", "VA-huvudman", blue), ("society", "Övriga samhället", green))):
+            d.add(Rect(i * width / 2, d.height - 15, 8, 8, fillColor=color, strokeColor=None))
+            d.add(String(i * width / 2 + 13, d.height - 14, label, fontSize=9, fillColor=hex_color(INK)))
+            d.add(String(i * width / 2, d.height - 32, fmt(data["actors"][actor]) + " kr", fontName="Helvetica-Bold", fontSize=12, fillColor=hex_color(INK)))
+        for i, row in enumerate(rows):
+            y = d.height - 62 - i * 37
+            d.add(String(0, y + 8, text(CATEGORIES[row["key"]]), fontSize=8, fillColor=hex_color(INK)))
+            d.add(String(width, y + 8, fmt(row["total"]) + " kr", textAnchor="end", fontSize=8, fillColor=hex_color(INK)))
+            a, b = row["utility"] / maximum * width, row["society"] / maximum * width
+            d.add(Rect(0, y - 5, a, 8, fillColor=blue, strokeColor=None))
+            d.add(Rect(a, y - 5, b, 8, fillColor=green, strokeColor=None))
+        return d
+
     def decorate(canvas, doc):
         canvas.saveState()
         w,h=A4
@@ -282,15 +301,32 @@ def pdf_report(run):
 
     story=[]
     story += [Spacer(1,26*mm),para("SAMHÄLLSEKONOMISKT BESLUTSUNDERLAG","small"),para(project["name"],"cover"),
-        para("Värdering av åtgärder mot tillskottsvatten","h2"),
+        para("Känslighetsrapport – åtgärder mot tillskottsvatten" if run.get("sensitivity") else "Värdering av åtgärder mot tillskottsvatten","h2"),
         para(f"Analysperiod {project['analysis']['start']}-{project['analysis']['end']}  |  Diskonteringsränta {fmt(project['analysis']['rate'],1)} %"),
         Spacer(1,12*mm)]
     if project.get("notes"):
         story += [para(project["notes"]),Spacer(1,8*mm)]
     story += [table(["I rapporten", "Underlag"], [["Resultat och jämförelse",f"{len(result['alternatives'])} aktiva åtgärdsalternativ"],["Osäkerhet",f"{result['iterations']:,} simuleringar, P05-P95".replace(","," ")],["Beräknad",stamp(run["created"])],["Version",f"Program {APP_VERSION} | beräkningsmotor {result['version']}"]],[width*.45,width*.55]),
         Spacer(1,13*mm),para("Rapporten återger den valda sparade körningen. Beloppen jämför åtgärderna med att behålla nuläget. Alla antaganden behöver bedömas för projektets förutsättningar.","small"),PageBreak()]
+    if run.get("sensitivity"):
+        sensitivity = run["sensitivity"]
+        base = sensitivity["base"]
+        story += [para("Känslighetsanalys","h1"), para(f"Grundberäkning {stamp(base['created'])}, revision {base['revision']}. Grundens analysperiod: {base['input']['analysis']['start']}-{base['input']['analysis']['end']}, ränta {fmt(base['input']['analysis']['rate'],1)} %. Ny period: {project['analysis']['start']}-{project['analysis']['end']}, ränta {fmt(project['analysis']['rate'],1)} %."),
+                  para("Belopp: nuvärden, median P50. Samma slumpfrö och antal simuleringar används. Effekter och investering ändras för vald åtgärd, övriga reglage gäller hela analysen.","small")]
+        for a in result["alternatives"]:
+            old = next(x for x in base["result"]["alternatives"] if x["id"] == a["id"])
+            rows = []
+            for key, label in (("costs", "Total kostnad"), ("benefits", "Total nytta"), ("npv", "Totalt nettonuvärde"), ("probability_positive", "Sannolikhet för positivt nettonuvärde")):
+                probability = key == "probability_positive"
+                x, y = (old[key] * 100, a[key] * 100) if probability else (old[key]["p50"], a[key]["p50"])
+                unit = " %" if probability else " kr"
+                rows.append([label, fmt(x,1 if probability else 0)+unit, fmt(y,1 if probability else 0)+unit, fmt(y-x,1 if probability else 0)+(" procentenheter" if probability else " kr")])
+            story += [para(a["name"],"h2"), table(["Resultatmått","Ursprung","Ditt test","Skillnad"], rows, [width*.34,width*.22,width*.22,width*.22])]
+        story += [PageBreak(),para("Ändrade parametrar","h1"),para(next(a['name'] for a in project['alternatives'] if a['id']==sensitivity['config']['alternative_id']),"h2"),
+                  table(["Parameter","Ursprung","Ditt test"],[[p["label"] + (" (ändrad)" if p["original"] != p["value"] else ""),fmt(p["original"],2)+" "+p["unit"],fmt(p["value"],2)+" "+p["unit"]] for p in sensitivity["parameters"]],[width*.43,width*.285,width*.285]),
+                  para("Reglagen för effekt och investering skalar hela respektive osäkerhetsintervall. I ASEK-läget skalas hela årskurvan utifrån det angivna värdet i startåret. Grundberäkningen är oförändrad.","small"),PageBreak()]
     story += [para("Resultaten i överblick","h1"),para("Nettonuvärdet visar skillnaden mellan nyttor och kostnader under hela analysperioden, omräknad till analysens startår. Ett positivt värde innebär att de beräknade nyttorna överstiger kostnaderna."),
-        table(["Åtgärd","NNV P50, kr","P05-P95, kr","Andel NNV > 0"],[[a["name"],fmt(a["npv"]["p50"]),f"{fmt(a['npv']['p05'])} till {fmt(a['npv']['p95'])}",fmt(a["probability_positive"]*100,1)+" %"] for a in result["alternatives"]],[width*.29,width*.21,width*.32,width*.18]),
+        table(["Åtgärd","NNV P50, kr","P05-P95, kr","Sannolikhet för positivt nettonuvärde"],[[a["name"],fmt(a["npv"]["p50"]),f"{fmt(a['npv']['p05'])} till {fmt(a['npv']['p95'])}",fmt(a["probability_positive"]*100,1)+" %"] for a in result["alternatives"]],[width*.29,width*.21,width*.30,width*.20]),
         Spacer(1,10*mm),interval_chart(),para("Så läser du osäkerheten","h2"),para("P50 är medianen: hälften av de simulerade resultaten ligger under och hälften över. P05-P95 omfattar de mittersta 90 procenten av modellens simulerade utfall. Intervallet beskriver angivna antaganden och är ingen garanti för verkligt utfall."),
         para(result["validation_note"],"small")]
     for index,a in enumerate(result["alternatives"]):
@@ -305,10 +341,21 @@ def pdf_report(run):
                 rows.append([CATEGORIES[key],fmt(benefit),fmt(cost)])
         story += [table(["Post","Nyttor P50, kr","Kostnader P50, kr"],rows or [["Inga beräknade belopp","0","0"]],[width*.52,width*.24,width*.24],compact=True),
             Spacer(1,4*mm),para("Posternas medianer kan inte alltid summeras till totalens median. Totala nyttor, kostnader och nettonuvärde beräknas för varje simulering före sammanställning.","small")]
+        if a.get("benefit_distribution"):
+            shares = run.get("presentation_allocation", project.get("benefit_allocation"))
+            data = distribution({row["key"]: row["total"] for row in a["benefit_distribution"]["categories"]}, shares)
+            data["categories"].sort(key=lambda row: row["total"], reverse=True)
+            story += [PageBreak(),para("Nyttornas fördelning","h1"),para(a["name"],"h2"),
+                      para("Förväntade nuvärden (medelvärden). Delarna summerar till den förväntade totalnyttan. Dessa värden kan skilja sig från medianen P50 i resultatöversikten.","small"),benefit_chart(data),
+                      para(f"Förväntad total nytta: {fmt(data['total'],2)} kr."),PageBreak(),para("Nyttornas fördelning – belopp","h1"),para(a["name"],"h2"),
+                      table(["Nyttotyp","VA-huvudman, kr","Övriga samhället, kr"],[[CATEGORIES[r["key"]],fmt(r["utility"],2),fmt(r["society"],2)] for r in data["categories"] if r["total"]] or [["Inga nyttor","0","0"]],[width*.52,width*.24,width*.24],compact=True),
+                      para("Fördelningen mellan aktörerna påverkar inte totalnyttan. Fastighetsägare och klimatnyttor ingår i Övriga samhället. Fysiska översvämningsskador fördelas enligt det sparade redovisningsvalet.","small")]
     story += [PageBreak(),para("Förutsättningar och metod","h1")]
     analysis=project["analysis"]
     method="ASEK 8.1, tabell 14.1. Årsspecifik värdering i 2019 års penningvärde." if analysis.get("carbon_asek") else f"Manuellt fast värde: {fmt(analysis['carbon'],2)} kr/kg CO2e."
     story += [table(["Förutsättning","Värde"],[["Analysperiod",f"{analysis['start']}-{analysis['end']}"],["Diskonteringsränta",fmt(analysis['rate'],1)+" %"],["Koldioxidvärdering",method],["Slumpfrö",str(result["seed"])],["Simuleringar",fmt(result["iterations"])],["Mindre byggnader",fmt(project["small_share"],1)+" %"]],[width*.35,width*.65])]
+    if analysis.get("carbon_multiplier", 1) != 1:
+        story += [para(f"Koldioxidkurvan multipliceras med {fmt(analysis['carbon_multiplier'],4)} i denna känslighetsanalys.")]
     if analysis.get("carbon_asek"):
         story += [para("ASEK är Trafikverkets analysmetod och samhällsekonomiska kalkylvärden för transportsektorn. Användningen här är ett antagande för VA-projektet. Övriga kostnader behöver anges i samma prisnivå. "+ASEK["extension"])]
     story += [para("Beräkningsregler","h2"),para(result["method_note"]),

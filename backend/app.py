@@ -1,15 +1,19 @@
 from pathlib import Path
 from urllib.parse import urlsplit
-import os, json, sqlite3, threading
+import os, json, sqlite3, threading, uuid, hashlib
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .catalog import BASE, ALT, CATEGORIES, EXAMPLES, blank_project, example_project
-from .engine import calculate, validate, InputError, VERSION
+from .engine import calculate, validate, finite, InputError, VERSION
 from .helpers import calculate_helper
 from .storage import Store, Conflict
 from .carbon import ASEK
+from .benefits import allocation, distribution, DEFAULT_SHARES, DESCRIPTIONS
+from .storage import dumps, now
+from .project_files import export_project, import_project, validate_draft, MAX_BYTES
+from .sensitivity import scenario, defaults
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -42,6 +46,14 @@ def create_app(database=None):
                 != "application/json"
             ):
                 return JSONResponse({"detail": "JSON krävs."}, 415)
+            total = 0
+            chunks = []
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > MAX_BYTES:
+                    return JSONResponse({"detail": "Filen är för stor (högst 30 MB)."}, 413)
+                chunks.append(chunk)
+            request._body = b"".join(chunks)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
@@ -62,6 +74,7 @@ def create_app(database=None):
         return JSONResponse({"detail": str(e)}, 409)
 
     def draft(data):
+        validate_draft(data)
         if (
             not isinstance(data, dict)
             or not isinstance(data.get("name"), str)
@@ -89,6 +102,7 @@ def create_app(database=None):
             "version": VERSION,
             "application_version": (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
             "database": "SQLite",
+            "instance": hashlib.sha256(str(store.path.resolve()).casefold().encode()).hexdigest()[:16],
             "method": "lokal-1",
             "excel_verified": False,
         }
@@ -101,6 +115,8 @@ def create_app(database=None):
             "categories": CATEGORIES,
             "examples": EXAMPLES,
             "asek": ASEK,
+            "actor_shares": DEFAULT_SHARES,
+            "category_descriptions": DESCRIPTIONS,
         }
 
     @app.get("/api/template")
@@ -127,6 +143,86 @@ def create_app(database=None):
     @app.get("/api/projects/{id}")
     def get(id: str):
         return store.get(id)
+
+    @app.get("/api/projects/{id}/file")
+    def project_file(id: str):
+        document = export_project(store, id)
+        return Response(dumps(document).encode("utf-8"), media_type="application/json", headers={
+            "Content-Disposition": 'attachment; filename="Analys-v0.31.tsvanalys"', "Cache-Control": "no-store"})
+
+    @app.post("/api/import")
+    def import_file(body: dict):
+        return import_project(store, body)
+
+    def state_for(id):
+        with store.connect() as c:
+            row = c.execute("SELECT payload FROM sensitivity_states WHERE base_run_id=?", (id,)).fetchone()
+        return json.loads(row[0]) if row else {}
+
+    def read_run(id):
+        r = store.run(id)
+        state = state_for(id)
+        if state.get("allocation"):
+            r["presentation_allocation"] = state["allocation"]
+        return r
+
+    @app.get("/api/runs/{id}/sensitivity")
+    def sensitivity_history(id: str):
+        original = store.run(id)
+        with store.connect() as c:
+            entries = [{**dict(row), **json.loads(row["payload"])} for row in c.execute("SELECT * FROM sensitivity_runs WHERE base_run_id=? ORDER BY created DESC", (id,))]
+        for entry in entries: entry.pop("payload", None)
+        return {"entries": entries, "state": state_for(id),
+                "defaults": {a["id"]: defaults(original["input"], a["id"]) for a in original["input"]["alternatives"] if a["active"]}}
+
+    @app.put("/api/runs/{id}/sensitivity-state")
+    def save_sensitivity_state(id: str, body: dict):
+        original = store.run(id)
+        if set(body) - {"config", "selected_id", "allocation"}:
+            raise InputError(["Okända inställningar."])
+        if "allocation" in body:
+            try: body["allocation"] = allocation(body["allocation"])
+            except ValueError as error: raise InputError([str(error)])
+        if "config" in body:
+            cfg = body["config"]
+            if not isinstance(cfg, dict) or set(cfg) != set(defaults(original["input"], cfg.get("alternative_id"))):
+                raise InputError(["Ogiltiga känslighetsinställningar."])
+            if any(not finite(value) for key, value in cfg.items() if key != "alternative_id"):
+                raise InputError(["Ogiltigt reglagevärde."])
+        if "selected_id" in body and body["selected_id"] is not None:
+            with store.connect() as c:
+                if not c.execute("SELECT 1 FROM sensitivity_runs WHERE id=? AND base_run_id=?", (body["selected_id"], id)).fetchone():
+                    raise InputError(["Känslighetsanalysen hör inte till grundberäkningen."])
+        with store.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT payload FROM sensitivity_states WHERE base_run_id=?", (id,)).fetchone()
+            state = {**(json.loads(row[0]) if row else {}), **body}
+            c.execute("INSERT OR REPLACE INTO sensitivity_states VALUES(?,?)", (id, dumps(state)))
+        return state
+
+    @app.post("/api/runs/{id}/sensitivity")
+    def calculate_sensitivity(id: str, body: dict):
+        if not lock.acquire(blocking=False): raise HTTPException(409, "En beräkning pågår. Försök igen om en stund.")
+        try:
+            result = scenario(store.run(id), body)
+            new_id, created = str(uuid.uuid4()), now()
+            with store.connect() as c:
+                c.execute("INSERT INTO sensitivity_runs VALUES(?,?,?,?)", (new_id, id, created, dumps(result)))
+            return {"id": new_id, "base_run_id": id, "created": created, **result}
+        finally:
+            lock.release()
+
+    @app.get("/api/sensitivities/{id}/export/pdf")
+    def sensitivity_pdf(id: str):
+        with store.connect() as c:
+            row = c.execute("SELECT * FROM sensitivity_runs WHERE id=?", (id,)).fetchone()
+        if not row: raise KeyError(id)
+        entry = json.loads(row["payload"])
+        base = read_run(row["base_run_id"])
+        from .exports import pdf_report
+        report = {**base, "id": id, "created": row["created"], "input": entry["input"], "result": entry["result"],
+                  "sensitivity": {"base": base, "parameters": entry["parameters"], "config": entry["config"]}}
+        return Response(pdf_report(report), media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="Kanslighetsanalys-v0.31.pdf"', "Cache-Control": "no-store"})
 
     @app.put("/api/projects/{id}")
     def save(id: str, body: dict):
@@ -170,13 +266,13 @@ def create_app(database=None):
 
     @app.get("/api/runs/{id}")
     def get_run(id: str):
-        return store.run(id)
+        return read_run(id)
 
     @app.get("/api/runs/{id}/export/{format}")
     def export_run(id: str, format: str):
         if format not in ("pdf", "xlsx"):
             raise HTTPException(400, "Välj PDF eller Excel.")
-        saved_run = store.run(id)
+        saved_run = read_run(id)
         if saved_run["status"] != "complete" or not saved_run["result"]:
             raise HTTPException(409, "Beräkna ett färdigt resultat före export.")
         from .exports import pdf_report, excel_report
@@ -223,7 +319,8 @@ def create_app(database=None):
         try:
             if source.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise InputError(["Säkerhetskopian är skadad."])
-            if source.execute("PRAGMA user_version").fetchone()[0] != 1:
+            backup_version = source.execute("PRAGMA user_version").fetchone()[0]
+            if backup_version not in (1, 2):
                 raise InputError(["Fel databasversion."])
             rows = source.execute("SELECT * FROM projects").fetchall()
             # Preflight every snapshot before mutation, then import everything transactionally.
@@ -234,6 +331,7 @@ def create_app(database=None):
             with store.connect() as dest:
                 for row in rows:
                     id = str(uuid.uuid4())
+                    run_map = {}
                     dest.execute(
                         "INSERT INTO projects VALUES(?,?,?,?,?,?)",
                         (
@@ -280,10 +378,12 @@ def create_app(database=None):
                         "SELECT * FROM calculation_runs WHERE project_id=?",
                         (row["id"],),
                     ):
+                        mapped_run = str(uuid.uuid4())
+                        run_map[run["id"]] = mapped_run
                         dest.execute(
                             "INSERT INTO calculation_runs VALUES(?,?,?,?,?,?,?,?)",
                             (
-                                str(uuid.uuid4()),
+                                mapped_run,
                                 id,
                                 run["revision"],
                                 run["created"],
@@ -293,6 +393,20 @@ def create_app(database=None):
                                 run["error"],
                             ),
                         )
+                    if backup_version == 2:
+                        scenario_map = {}
+                        for old_run, new_run in run_map.items():
+                            for s in source.execute("SELECT * FROM sensitivity_runs WHERE base_run_id=?", (old_run,)):
+                                new_scenario = str(uuid.uuid4())
+                                scenario_map[s["id"]] = new_scenario
+                                dest.execute("INSERT INTO sensitivity_runs VALUES(?,?,?,?)", (new_scenario, new_run, s["created"], s["payload"]))
+                            state = source.execute("SELECT payload FROM sensitivity_states WHERE base_run_id=?", (old_run,)).fetchone()
+                            if state:
+                                value = json.loads(state[0])
+                                if value.get("selected_id") in scenario_map: value["selected_id"] = scenario_map[value["selected_id"]]
+                                dest.execute("INSERT INTO sensitivity_states VALUES(?,?)", (new_run, dumps(value)))
+                        metadata = source.execute("SELECT payload FROM file_metadata WHERE project_id=?", (row["id"],)).fetchone()
+                        if metadata: dest.execute("INSERT INTO file_metadata VALUES(?,?)", (id, metadata[0]))
             return {"restored": len(rows)}
         except sqlite3.DatabaseError:
             raise InputError(["Filen är inte en giltig säkerhetskopia för programmet."])

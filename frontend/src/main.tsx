@@ -4,11 +4,13 @@ import React, {
   createContext,
   useContext,
   useId,
+  useRef,
 } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./workflow.css";
 import { help } from "./help";
+import { BenefitDistribution, Sensitivity } from "./analysis";
 
 type P = {
   excluded?: boolean;
@@ -60,11 +62,11 @@ const fmt = (v: number, dec = 0) =>
   new Intl.NumberFormat("sv-SE", { maximumFractionDigits: dec }).format(v);
 const parse = (text: string) =>
   text.trim() === "" ? null : Number(text.replace(/\s/g, "").replace(",", "."));
-async function api(path: string, method = "GET", body?: unknown) {
+async function api(path: string, method = "GET", body?: unknown, rawJSON = false) {
   const r = await fetch("/api" + path, {
     method,
     headers: method === "GET" ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : rawJSON ? body as string : JSON.stringify(body),
   });
   const data = await r.json();
   if (!r.ok) {
@@ -1105,11 +1107,19 @@ function Results({
   categories,
   stale,
   inputLabels,
+  catalog,
+  onChanged,
+  onPending,
+  pendingExport,
 }: {
   run: any;
   categories: Record<string, string>;
   stale: boolean;
   inputLabels: Record<string, string>;
+  catalog: any;
+  onChanged: (shares?: Record<string, number>) => void;
+  onPending: (delta: number) => void;
+  pendingExport: boolean;
 }) {
   if (!run || !run.result)
     return (
@@ -1150,8 +1160,8 @@ function Results({
           </p>
         </div>
         <div className="export-actions no-print">
-          <a className="button primary" href={`/api/runs/${run.id}/export/pdf`} download>Exportera PDF-rapport</a>
-          <a className="button" href={`/api/runs/${run.id}/export/xlsx`} download>Exportera till Excel</a>
+          <a className="button primary" aria-disabled={pendingExport} href={pendingExport ? undefined : `/api/runs/${run.id}/export/pdf`} download>Exportera PDF-rapport</a>
+          <a className="button" aria-disabled={pendingExport} href={pendingExport ? undefined : `/api/runs/${run.id}/export/xlsx`} download>Exportera till Excel</a>
         </div>
       </header>
       {excluded.length > 0 && (
@@ -1192,6 +1202,7 @@ function Results({
                 {fmt(a.npv.p50)} kr
               </strong>
               <p>Nettonuvärde, median (P50)</p>
+              <p><strong>{fmt(a.probability_positive * 100, 1)} %</strong><br />Sannolikhet för positivt nettonuvärde</p>
               <small>Osäkerhetsintervall (P05–P95)</small>
               <p>
                 {fmt(a.npv.p05)} till {fmt(a.npv.p95)} kr
@@ -1224,6 +1235,7 @@ function Results({
                   <th>NNV P50</th>
                   <th>NNV P95</th>
                   <th>Annuitet P50</th>
+                  <th>Sannolikhet för positivt nettonuvärde</th>
                 </tr>
               </thead>
               <tbody>
@@ -1236,6 +1248,7 @@ function Results({
                     </td>
                     <td>{fmt(a.npv.p95)} kr</td>
                     <td>{fmt(a.annuity.p50)} kr/år</td>
+                    <td>{fmt(a.probability_positive * 100, 1)} %</td>
                   </tr>
                 ))}
               </tbody>
@@ -1261,6 +1274,7 @@ function Results({
           </details>
         </section>
       </details>
+      <BenefitDistribution key={run.id} run={run} categories={categories} defaults={catalog.actor_shares || {}} descriptions={catalog.category_descriptions || {}} request={api} onChanged={onChanged} onPending={onPending} />
       <details className="result-details">
         <summary>Vad driver resultatet? Visa diagram</summary>
         <IntervalChart
@@ -1280,12 +1294,6 @@ function Results({
             title="Nuvärde av kostnader"
           />
         </div>
-        <Breakdown
-          alts={alts}
-          metric="pv_benefit_categories"
-          title="Nyttornas fördelning"
-          categories={categories}
-        />
         <Breakdown
           alts={alts}
           metric="pv_cost_categories"
@@ -1502,6 +1510,7 @@ const steps = [
   ["alternatives", "Åtgärder"],
   ["review", "Granska"],
   ["results", "Resultat"],
+  ["sensitivity", "Känslighetsanalys"],
 ];
 function GroupNav({
   groups,
@@ -1573,6 +1582,14 @@ function App() {
     errors: string[];
   } | null>(null);
   const [serverIssues, setFieldIssues] = useState<FieldIssue[]>([]);
+  const [analysisPending, setAnalysisPending] = useState(0);
+  const [fileDirty, setFileDirty] = useState(false);
+  const [fileStatus, setFileStatus] = useState("");
+  const [leaveAction, setLeaveAction] = useState<(() => Promise<void>) | null>(null);
+  const [recovery, setRecovery] = useState<any>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const pendingRef = useRef(0);
+  const pending = (delta: number) => { pendingRef.current = Math.max(0, pendingRef.current + delta); setAnalysisPending(pendingRef.current); };
   const snapshot = JSON.stringify(project);
   useEffect(() => {
     if (!project) return;
@@ -1707,6 +1724,7 @@ function App() {
   const stepComplete = (key: string) => {
     if (!project || completion?.snapshot !== snapshot) return false;
     if (key === "results") return !!run?.result && !dirty && run.revision === saved?.revision;
+    if (key === "sensitivity") return false;
     if (key === "review") return review?.snapshot === snapshot && !review.errors.length;
     // Unmapped validation errors must not produce a misleading completion mark.
     if (completion.errors.some(error => !completion.fields.some(issue => issue.message === error))) return false;
@@ -1718,6 +1736,7 @@ function App() {
   };
   const refresh = async () => setProjects(await api("/projects"));
   useEffect(() => {
+    try { setRecovery(JSON.parse(localStorage.getItem("tsv-v031-recovery") || "null")); } catch { /* Invalid recovery data must not prevent startup. */ }
     Promise.all([api("/catalog"), api("/projects")])
       .then(([c, p]) => {
         setCatalog(c);
@@ -1727,14 +1746,21 @@ function App() {
   }, []);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (dirty) {
+      if (dirty || fileDirty || analysisPending > 0) {
         e.preventDefault();
         e.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, fileDirty, analysisPending]);
+  useEffect(() => {
+    if (!project) return;
+    try {
+      if (dirty) localStorage.setItem("tsv-v031-recovery", JSON.stringify({ project, savedId: saved?.id, savedRevision: saved?.revision, date: new Date().toISOString() }));
+      else localStorage.removeItem("tsv-v031-recovery");
+    } catch { setMessage("Den lokala återställningskopian kunde inte skrivas. Spara projektet eller analysfilen innan du stänger."); }
+  }, [snapshot, dirty, saved?.id]);
   useEffect(() => {
     document
       .querySelectorAll<HTMLElement>("[data-field-path]")
@@ -1779,9 +1805,10 @@ function App() {
       window.removeEventListener("afterprint", after);
     };
   }, []);
-  const guard = () =>
-    !dirty ||
-    window.confirm("Du har osparade ändringar. Lämna dem utan att spara?");
+  const guard = (action: () => Promise<void>) => {
+    if (dirty || fileDirty || analysisPending > 0) setLeaveAction(() => action);
+    else execute(action);
+  };
   const execute = async (fn: () => Promise<void>) => {
     setBusy(true);
     setMessage("");
@@ -1807,6 +1834,7 @@ function App() {
     setFieldIssues([]);
     setSaved(p);
     setProject(p.data);
+    setFileDirty(false); setFileStatus("");
     const rs = await api("/projects/" + id + "/runs");
     setRuns(rs);
     const last = rs.find((x: any) => x.status === "complete");
@@ -1829,10 +1857,10 @@ function App() {
     return p as Saved;
   };
   const create = async (example = false) => {
-    if (!guard()) return;
     setFieldIssues([]);
     setProject(await api("/template?example=" + example));
     setSaved(null);
+    setFileDirty(true); setFileStatus("");
     setRun(null);
     setRuns([]);
     setTab("project");
@@ -1840,6 +1868,45 @@ function App() {
     setBaselineGroup("Volymer");
     setAlternativeGroup("Om åtgärden");
   };
+  const exportFile = async () => {
+    if (!project) return;
+    // Acquire the file handle while the browser still has the user's click gesture.
+    const suggestedName = (project.name || "Analys").replace(/[<>:"/\\|?*]/g, "-").slice(0, 100) + ".tsvanalys";
+    let handle: any = null;
+    if ((window as any).showSaveFilePicker) {
+      try { handle = await (window as any).showSaveFilePicker({ suggestedName, types: [{ description: "Tillskottsvattenanalys", accept: { "application/json": [".tsvanalys"] } }] }); }
+      catch (e) { if ((e as Error).name === "AbortError") return false; throw e; }
+    }
+    // Let queued scenario/presentation writes complete before taking the snapshot.
+    for (let attempt = 0; pendingRef.current > 0 && attempt < 120; attempt++) await new Promise(resolve => setTimeout(resolve, 250));
+    if (pendingRef.current > 0) throw new Error("En analys håller fortfarande på att sparas. Försök igen när beräkningen är klar.");
+    const p = dirty || !saved ? await save() : saved;
+    const response = await fetch(`/api/projects/${p.id}/file`);
+    if (!response.ok) throw new Error("Analysfilen kunde inte skapas.");
+    const blob = await response.blob();
+    if (handle) {
+      const writable = await handle.createWritable();
+      try { await writable.write(blob); await writable.close(); }
+      catch (e) { await writable.abort().catch(() => {}); throw e; }
+      setFileStatus(`Sparad till fil ${new Date().toLocaleTimeString("sv-SE")}`);
+    } else {
+      const url = URL.createObjectURL(blob), link = document.createElement("a"); link.href = url; link.download = suggestedName; link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setFileStatus("Analysfilen har skickats för nedladdning. Kontrollera filen i Hämtade filer.");
+    }
+    setFileDirty(false); setMessage(handle ? "Hela analysen har sparats till fil." : "Analysfilen är klar för nedladdning. Kontrollera att webbläsaren har sparat filen.");
+    return true;
+  };
+  const chooseImport = () => guard(async () => { fileInput.current?.click(); });
+  const importFile = (file: File) => execute(async () => {
+    if (file.size > 30_000_000) throw new Error("Analysfilen är för stor (högst 30 MB).");
+    const raw = await file.text();
+    try { JSON.parse(raw); } catch { throw new Error("Filen kunde inte läsas. Välj en .tsvanalys-fil från programmet."); }
+    // Send the original JSON bytes: JS would rewrite 2.0 as 2 and invalidate the checksum.
+    const imported = await api("/import", "POST", raw, true);
+    await refresh(); await load(imported.id);
+    setFileStatus("Öppnad från fil: " + file.name);
+    setMessage("Analysen har öppnats som en separat kopia. Tidigare projekt och sparade resultat finns kvar.");
+  });
   const patch = (change: Partial<Project>) =>
     setProject((p) => (p ? { ...p, ...change } : p));
   const updateAlt = (index: number, change: Partial<Alternative>) => {
@@ -1881,6 +1948,7 @@ function App() {
         revision: p.revision,
       });
       setRun(r);
+      setFileDirty(true);
       setRuns(await api("/projects/" + p.id + "/runs"));
       setTab("results");
     });
@@ -1995,7 +2063,7 @@ function App() {
       : tab === "alternatives"
         ? alternativeGroups[alternativeGroups.indexOf(alternativeGroup) + 1] ||
           "Granska"
-        : "Nuläge";
+        : tab === "results" ? "Känslighetsanalys" : "Nuläge";
   const alt = project?.alternatives[altIndex];
   const shareComplete =
     !!alt &&
@@ -2012,6 +2080,8 @@ function App() {
     : "Andelarna måste ligga mellan 0 och 100 %. Grundvattenpåverkan och trög regnpåverkan får tillsammans vara högst 100 %.";
   return (
     <div className={"app guided-app" + (libraryOpen ? " library-open" : "")}>
+      <input className="import-input" ref={fileInput} type="file" accept=".tsvanalys,.json" aria-label="Importera analysfil" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) importFile(file); }} />
+      {leaveAction && <div className="save-dialog-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="save-dialog-title" className="save-dialog"><h2 id="save-dialog-title">Spara innan du lämnar?</h2><p>Det finns ändringar som ännu inte har sparats till analysfil. Välj en flyttbar fil eller spara projektet lokalt på denna dator.</p><div className="save-dialog-actions"><button className="primary" disabled={busy || analysisPending > 0} onClick={() => execute(async () => { if (await exportFile()) { const action = leaveAction; setLeaveAction(null); await action(); } })}>Spara fil och fortsätt</button><button disabled={busy || analysisPending > 0} onClick={() => execute(async () => { if (dirty || !saved) await save(); const action = leaveAction; setLeaveAction(null); await action(); })}>Spara lokalt och fortsätt</button><button disabled={busy} onClick={() => setLeaveAction(null)}>Avbryt</button></div></section></div>}
       <aside
         className="sidebar no-print"
         aria-label="Projektbibliotek"
@@ -2027,13 +2097,14 @@ function App() {
         <button
           className="primary"
           disabled={busy}
-          onClick={() => execute(() => create())}
+          onClick={() => guard(() => create())}
         >
           + Nytt projekt
         </button>
-        <button disabled={busy} onClick={() => execute(() => create(true))}>
+        <button disabled={busy} onClick={() => guard(() => create(true))}>
           Öppna syntetiskt typfall
         </button>
+        <button disabled={busy} onClick={chooseImport}>Öppna analys från fil</button>
         <div className="side-heading">MINA PROJEKT</div>
         <label className="check">
           <input
@@ -2052,7 +2123,7 @@ function App() {
                 key={p.id}
                 className={saved?.id === p.id ? "selected" : ""}
                 onClick={() => {
-                  if (guard()) execute(() => load(p.id));
+                  guard(() => load(p.id));
                 }}
               >
                 <strong>{p.name}</strong>
@@ -2129,7 +2200,7 @@ function App() {
             Mina projekt
           </button>
           <strong className="toolbar-title">
-            Tillskottsvattenvärdering <small>0.3</small>
+            Tillskottsvattenvärdering <small>0.31</small>
           </strong>
           <span className={"status " + (dirty ? "unsaved" : "")}>
             {busy
@@ -2142,10 +2213,15 @@ function App() {
           </span>
           <div>
             <button
+              disabled={!project || busy || analysisPending > 0}
+              onClick={() => execute(async () => { await exportFile(); })}
+            >Spara analys som fil</button>
+            <button
               disabled={!project || busy}
               onClick={() =>
                 execute(async () => {
                   await save();
+                  setFileDirty(true);
                   setMessage("Projektet är sparat.");
                 })
               }
@@ -2174,6 +2250,8 @@ function App() {
             </button>
           </div>
         </div>
+        {project && <div className="save-file-status no-print"><span>{analysisPending > 0 ? "Sparar analysdata…" : dirty || fileDirty ? "Ändringar finns som inte sparats till analysfil." : fileStatus || "Projektet finns sparat lokalt. Spara en analysfil för en flyttbar kopia."}</span>{fileStatus && (dirty || fileDirty) && <span>{fileStatus}</span>}</div>}
+        {recovery && !project && <section className="file-recovery"><strong>Ett osparat utkast finns från {new Date(recovery.date).toLocaleString("sv-SE")}.</strong><button onClick={() => execute(async () => { let prior = null; if (recovery.savedId) { try { prior = await api("/projects/" + recovery.savedId); } catch { /* Recover as a new project if the old database is unavailable. */ } } setSaved(prior?.revision === recovery.savedRevision ? prior : null); setProject(recovery.project); setFileDirty(true); setRecovery(null); })}>Återställ utkast</button><button onClick={() => { localStorage.removeItem("tsv-v031-recovery"); setRecovery(null); }}>Ta bort återställningskopian</button></section>}
         {message && (
           <div role="alert" className="message no-print">
             <button
@@ -2197,9 +2275,10 @@ function App() {
               Jämför nyttor och kostnader, undersök osäkerheter och samla dina
               värderingsprojekt på ett ställe.
             </p>
-            <button className="primary" onClick={() => execute(() => create())}>
+            <button className="primary" onClick={() => guard(() => create())}>
               Skapa ditt första projekt
             </button>
+            <button onClick={chooseImport}>Öppna analys från fil</button>
             <p className="muted">
               Du kan också öppna ett syntetiskt typfall för att prova hela
               flödet.
@@ -2276,8 +2355,7 @@ function App() {
                         <div className="actions">
                           <button
                             onClick={() => {
-                              if (guard())
-                                execute(async () => {
+                              guard(async () => {
                                   const p = await api(
                                     "/projects/" + saved.id + "/copy",
                                     "POST",
@@ -2815,6 +2893,7 @@ function App() {
                         Sparad körning
                         <select
                           value={run?.id || ""}
+                          disabled={busy || analysisPending > 0}
                           onChange={(e) =>
                             execute(async () =>
                               setRun(await api("/runs/" + e.target.value)),
@@ -2833,6 +2912,10 @@ function App() {
                       </label>
                     )}
                     <Results
+                      catalog={catalog}
+                      onChanged={(shares) => { setFileDirty(true); if (shares) setRun((current: any) => current?.id === run.id ? { ...current, presentation_allocation: shares } : current); }}
+                      onPending={pending}
+                      pendingExport={analysisPending > 0}
                       run={run}
                       inputLabels={Object.fromEntries(
                         [
@@ -2854,6 +2937,8 @@ function App() {
                       ))}
                   </div></div>
                 )}
+                {run?.result && <div hidden={tab !== "sensitivity"}><Sensitivity key={run.id} run={run} enabled={tab === "sensitivity"} request={api} onChanged={() => setFileDirty(true)} onPending={pending} /></div>}
+                {tab === "sensitivity" && !run?.result && <section className="card"><h1>Känslighetsanalys</h1><p>Beräkna först ett resultat under Granska. Därefter kan du undersöka hur ändrade antaganden påverkar resultatet.</p><button onClick={() => setTab("review")}>Gå till Granska</button></section>}
                 <nav
                   className="workflow-footer no-print"
                   aria-label="Föregående och nästa steg"
@@ -2875,7 +2960,7 @@ function App() {
                     >
                       Beräkna och visa resultat →
                     </button>
-                  ) : tab !== "results" ? (
+                  ) : tab !== "sensitivity" ? (
                     <button className="primary" onClick={() => move(1)}>
                       Nästa: {nextLabel} →
                     </button>

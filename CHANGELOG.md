@@ -1,5 +1,18 @@
 # Versionshistorik
 
+## 0.31 – 2026-12-08
+
+- Eget steg 6 för känslighetsanalys. Sju reglage med synliga ursprungsvärden, faktiska enheter och skillnader. Samma beräkningsmotor och slumpfrö som grundkörningen.
+- Jämförelse av total kostnad, total nytta och nettonuvärde (nuvärden, P50) samt sannolikhet för positivt nettonuvärde. Separat PDF och utskrift.
+- Sannolikhet för positivt nettonuvärde lyfts fram i resultatkort, jämförelse och rapport.
+- Komplett export/import av `.tsvanalys`: revisioner, utkast, underlag, körningar, känslighetstester och aktörsfördelning. Kontrollsumma, formatkontroll och import som egen kopia.
+- Skydd vid projektbyte och stängning, lokal återställningskopia av utkast samt uttrycklig status för sparad fil.
+- Nya nyttobenämningar, korta beskrivningar, diagram och belopp. Två aktörer: VA-huvudman och Övriga samhället. Fysiska skador har redigerbar 50/50-fördelning. Aktörsdiagram använder additiva medelvärden.
+- Fristående Windows-program med kontrollfönster och beständig lokal lagring. Ingen separat Python- eller Node-installation krävs för paketet.
+- Beräkningsmotor 1.3.0, databas 2 med automatisk backup före migrering, analysfilformat 1. Gamla körningar bevaras.
+
+Se [versionsanteckningar och verifiering](docs/VERSION_0.31.md).
+
 ## 0.3 – 2026-12-08
 
 - Genomförd ändringslista för Projekt, Nuläge, Åtgärder, Granska och Resultat. Menyer visar var uppgifter saknas; obligatoriska tomma fält får en ljusröd markering.

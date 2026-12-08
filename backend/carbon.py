@@ -7,10 +7,10 @@ ASEK = json.loads(Path(__file__).with_name("asek_8_1.json").read_text(encoding="
 
 def carbon_value(settings, year):
     if not settings.get("carbon_asek", False):
-        return settings.get("carbon")
+        return settings.get("carbon") * settings.get("carbon_multiplier", 1)
     # Explicit extension outside the published period, recorded in every export.
     year = min(max(int(year), ASEK["first_year"]), ASEK["last_year"])
-    return ASEK["values"][str(year)]
+    return ASEK["values"][str(year)] * settings.get("carbon_multiplier", 1)
 
 
 def carbon_schedule(settings):

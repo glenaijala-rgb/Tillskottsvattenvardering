@@ -1,4 +1,4 @@
-# Tillskottsvattenvärdering 0.3
+# Tillskottsvattenvärdering 0.31
 
 En lokal webbapp för samhällsekonomisk värdering av tillskottsvattenåtgärder, med sparade projekt i SQLite.
 
@@ -6,11 +6,14 @@ En lokal webbapp för samhällsekonomisk värdering av tillskottsvattenåtgärde
 
 Dubbelklicka på **Starta.cmd** i `D:\kod\Tillskottsvattenvardering`.
 
-Programmet öppnas på `http://127.0.0.1:8765`. Välj **Mina projekt → Öppna syntetiskt typfall** för att prova eller **Mina projekt → Nytt projekt** för egna uppgifter. Välj **Spara projekt** regelbundet. **Beräkna** sparar också projektet och en separat resultatkörning.
+Programmet öppnas på `http://127.0.0.1:8774`. Låt kontrollfönstret vara öppet medan du arbetar. Välj **Mina projekt → Öppna syntetiskt typfall** för att prova eller **Mina projekt → Nytt projekt** för egna uppgifter. Välj **Spara projekt** regelbundet. **Beräkna** sparar också projektet och en separat resultatkörning.
+
+En fristående Windows-version byggs också som ZIP. Packa upp hela mappen och dubbelklicka på **Tillskottsvattenvardering.exe**. Den behöver ingen Python- eller Node-installation. Se [startanvisning](docs/STARTA_PORTABEL.md).
 
 ## Läs detta
 
-- [Nyheter, ändringslista och verifiering i version 0.3](docs/VERSION_0.3.md)
+- [Nyheter och verifiering i version 0.31](docs/VERSION_0.31.md)
+- [Genomförd ändringslista 0.31](docs/ANDRINGSLISTA_v0.31.md)
 - [Versionshistorik](CHANGELOG.md)
 
 - [Användarguide](docs/ANVANDARGUIDE.md)
@@ -23,7 +26,7 @@ Detta är en byggd och lokalt testad första version. Microsoft Excel-kontrollen
 
 ## Data och säkerhetskopior
 
-Projekt och historik ligger i `data/projects.sqlite3`. Skapa säkerhetskopior med appens knapp. De ligger i `backups/`. Återställning skapar nya projekt och skriver inte över befintliga. Databas, säkerhetskopior, originalarbetsbok och stora analysfiler är undantagna från Git.
+Projekt och historik ligger i `data/projects.sqlite3`. **Spara analys som fil** exporterar hela projektets historik och känslighetstester till `.tsvanalys`. **Öppna analys från fil** importerar en självständig kopia. Skapa även säkerhetskopior med appens knapp. De ligger i `backups/`. Återställning skapar nya projekt och skriver inte över befintliga. Databas, säkerhetskopior, originalarbetsbok och stora analysfiler är undantagna från Git.
 
 ## Installation på nytt
 
@@ -41,4 +44,4 @@ Miljön är installerad lokalt på den aktuella datorn. För en ny installation 
 
 Kör tester från projektmappen med `.venv\Scripts\python.exe -m pytest -q`. Bygg gränssnittet med `npm.cmd run build` i `frontend`. För start utan att öppna en ny webbläsarflik används `.venv\Scripts\python.exe launcher.py --no-browser`.
 
-SQL-schemaversion är 1. Versionsmärkta JSON-snapshots lagras i relationella projektrevisioner för att bevara exakta indata och resultat. Alla framtida schemaändringar ska göras med migrering och föregående backup.
+SQL-schemaversion är 2. Uppgradering från schema 1 skapar först en backup bredvid databasen. Versionsmärkta JSON-snapshots lagras i relationella projektrevisioner för att bevara exakta indata och resultat. [Analysfilens format](docs/ANALYSFIL.md) är frikopplat från databasens sökväg och redo för ett senare lagringslager.

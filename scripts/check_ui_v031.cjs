@@ -1,0 +1,128 @@
+// Isolated database only. TSV_TEST_URL defaults to the dedicated test port 8776.
+const {chromium} = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const out = path.resolve('analysis/ui031');
+fs.mkdirSync(out, {recursive:true});
+(async () => {
+  const browser = await chromium.launch({channel:'msedge', headless:true});
+  const page = await browser.newPage({viewport:{width:1440,height:1000}});
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  const baseURL = process.env.TSV_TEST_URL || 'http://127.0.0.1:8776';
+  try {
+    const request = async (url, data) => {
+      const r = data ? await page.request.post(baseURL+'/api'+url,{data}) : await page.request.get(baseURL+'/api'+url);
+      assert.equal(r.status(),200, await r.text()); return r.json();
+    };
+    const p = await request('/template?example=true');
+    p.name = 'Verifiering 0.31 – ' + Date.now(); p.notes = 'Enbart testdata. Alla nyttotyper för visuell granskning.';
+    const fields = {volume:1000000,treatment:2,treatment_co2:.12,arv_ground:3,arv_slow:4,arv_fast:5,energy:.13,electricity:1.25,electricity_co2:.35,floods:10,damage_small:70000,damage_large:530000,social_small:11000,social_large:83000,overflow:100000,overflow_internal:5,overflow_external:15,other:10000};
+    for (const [k,v] of Object.entries(fields)) p.baseline[k].mode=v;
+    p.baseline.treatment.low=1; p.baseline.treatment.high=4;
+    p.small_share=70;
+    const alt=p.alternatives[0]; alt.name='Åtgärd mot tillskottsvatten';
+    for (const [k,v] of Object.entries({investment:2000000,construction_co2:10000,traffic:100000,volume_reduction:100000,flood_reduction:3,overflow_reduction:10000,renewal:10000,other_cost:2000,other_benefit:5000})) alt.params[k].mode=v;
+    p.alternatives.slice(1).forEach(a=>a.active=false);
+    const project=await request('/projects',p);
+    const original=await request('/projects/'+project.id+'/calculate',{revision:1});
+    await page.goto(baseURL);
+    const step=name=>page.getByRole('navigation',{name:'Projektets delar'}).getByRole('button',{name:new RegExp(name)});
+    await page.getByRole('button',{name:'Mina projekt',exact:true}).click();
+    await page.locator('.project-list button').filter({hasText:p.name}).first().click();
+    await step('Resultat').click();
+    await page.getByRole('heading',{name:'Nyttornas fördelning',exact:true}).waitFor();
+    assert.ok((await page.locator('.result-cards').innerText()).includes('Sannolikhet för positivt nettonuvärde'));
+    assert.equal(await page.locator('.benefit-row').count(),12);
+    assert.equal(await page.locator('.benefit-row-label span').first().innerText(),'Översvämning – fysiska skador');
+    await page.getByRole('button',{name:'Per aktör',exact:true}).click();
+    assert.equal(await page.locator('.benefit-category-group').count(),2);
+    await page.getByRole('button',{name:'Per nyttotyp',exact:true}).click();
+    await page.locator('.allocation-settings summary').click();
+    const allocation=()=>page.getByRole('spinbutton',{name:'Översvämning – fysiska skador, VA-huvudmannens andel',exact:true});
+    await allocation().fill('30');
+    await page.waitForFunction(()=>!document.querySelector('.save-file-status').textContent.includes('Sparar'));
+    await page.evaluate(()=>window.scrollTo(0,0)); await page.screenshot({path:path.join(out,'resultat-desktop.png'),fullPage:true});
+    const resultPdf=await page.request.get(baseURL+`/api/runs/${original.id}/export/pdf`);
+    assert.equal(resultPdf.status(),200); fs.writeFileSync(path.join(out,'resultat.pdf'),await resultPdf.body());
+    await step('Känslighetsanalys').click();
+    await page.getByRole('link',{name:'Exportera känslighetsrapport'}).waitFor();
+    assert.equal(await page.locator('.sensitivity-controls input[type=range]').count(),7);
+    assert.equal(await page.locator('.original-label').count(),7);
+    const originalMetrics=await page.locator('.sensitivity-metrics').innerText();
+    // Use real slider keyboard input, then wait for the calculation and file state.
+    await page.locator('#sensitivity-investment').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.getByRole('link',{name:'Exportera känslighetsrapport'}).waitFor();
+    assert.notEqual(await page.locator('.sensitivity-metrics').innerText(),originalMetrics);
+    const cost=page.getByRole('spinbutton',{name:'Åtgärdskostnad – investering, exakt värde',exact:true});
+    await cost.fill('120');
+    await page.getByRole('link',{name:'Exportera känslighetsrapport'}).waitFor();
+    await page.getByRole('spinbutton',{name:'Diskonteringsränta, exakt värde',exact:true}).fill('4.5');
+    await page.getByRole('link',{name:'Exportera känslighetsrapport'}).waitFor();
+    await page.evaluate(()=>window.scrollTo(0,0)); await page.screenshot({path:path.join(out,'kanslighet-desktop.png'),fullPage:true});
+    const sensitivityLink=await page.getByRole('link',{name:'Exportera känslighetsrapport'}).getAttribute('href');
+    const report=await page.request.get(baseURL+sensitivityLink); assert.equal(report.status(),200);
+    fs.writeFileSync(path.join(out,'kanslighetsrapport.pdf'),await report.body());
+    const current=await request('/runs/'+original.id);
+    assert.deepEqual(current.result,original.result);
+    await step('Resultat').click();
+    await page.locator('.allocation-settings summary').click();
+    assert.equal(await allocation().inputValue(),'30');
+    await step('Känslighetsanalys').click();
+    assert.equal(await cost.inputValue(),'120');
+    // Native picker cancellation must not clear the unsaved-file indicator.
+    await page.evaluate(()=>window.showSaveFilePicker=async()=>{throw new DOMException('Cancel','AbortError');});
+    await page.getByRole('button',{name:'Spara analys som fil',exact:true}).click();
+    await page.getByRole('button',{name:'Spara analys som fil',exact:true}).waitFor({state:'visible'});
+    assert.ok((await page.locator('.save-file-status').innerText()).includes('inte sparats'));
+    // The fallback is an actual browser download with a complete JSON document.
+    await page.evaluate(()=>window.showSaveFilePicker=undefined);
+    const download=page.waitForEvent('download');
+    await page.getByRole('button',{name:'Spara analys som fil',exact:true}).click();
+    const file=path.join(out,'roundtrip.tsvanalys'); await (await download).saveAs(file);
+    const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+    assert.equal(saved.format_version,1); assert.ok(saved.payload.sensitivities.length>=3);
+    assert.equal(saved.payload.sensitivity_states[0].payload.allocation.flood_damage,30);
+    assert.equal(saved.payload.sensitivity_states[0].payload.config.investment,120);
+    // Import into a new project and verify both result and sensitivity controls.
+    await page.locator('input[type=file]').setInputFiles(file);
+    await page.getByText('Analysen har öppnats som en separat kopia.',{exact:false}).waitFor();
+    await step('Känslighetsanalys').click();
+    await page.getByRole('link',{name:'Exportera känslighetsrapport'}).waitFor();
+    assert.equal(await cost.inputValue(),'120');
+    assert.equal(await page.getByRole('spinbutton',{name:'Diskonteringsränta, exakt värde',exact:true}).inputValue(),'4.5');
+    await page.setViewportSize({width:390,height:844});
+    await page.screenshot({path:path.join(out,'kanslighet-mobil.png'),fullPage:true});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth+1),'Horizontal page overflow');
+    await page.setViewportSize({width:1440,height:1000});
+    await page.pdf({path:path.join(out,'kanslighet-utskrift.pdf'),format:'A4',printBackground:true});
+    // Reload with an unsaved draft, then recover the exact text.
+    await step('Projekt').click();
+    const name=page.getByRole('textbox',{name:'Projektnamn',exact:true});
+    await name.fill('Återställningskontroll – inte sparad');
+    await page.waitForFunction(()=>localStorage.getItem('tsv-v031-recovery')?.includes('Återställningskontroll'));
+    await page.reload();
+    await page.getByRole('button',{name:'Återställ utkast',exact:true}).click();
+    assert.equal(await name.inputValue(),'Återställningskontroll – inte sparad');
+    await page.getByRole('button',{name:'Mina projekt',exact:true}).click();
+    await page.getByRole('button',{name:'+ Nytt projekt',exact:true}).click();
+    await page.getByRole('dialog',{name:'Spara innan du lämnar?'}).waitFor();
+    await page.getByRole('button',{name:'Avbryt',exact:true}).click();
+    assert.equal(await name.inputValue(),'Återställningskontroll – inte sparad');
+    await page.getByRole('button',{name:'+ Nytt projekt',exact:true}).click();
+    await page.getByRole('button',{name:'Spara lokalt och fortsätt',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('input[aria-required=true]')?.value==='Nytt värderingsprojekt');
+    assert.ok((await request('/projects')).some(p=>p.name==='Återställningskontroll – inte sparad'));
+    assert.deepEqual(errors,[]);
+    fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify({result:'passed',browserErrors:errors,project:project.id,run:original.id,scenarioCount:saved.payload.sensitivities.length},null,2));
+    console.log('PASS: result actors, seven sliders, immutable baseline, PDF, save/cancel/import, mobile, recovery, leave guard.');
+  } catch(error) {
+    fs.writeFileSync(path.join(out,'failure.txt'),await page.locator('body').innerText());
+    await page.screenshot({path:path.join(out,'failure.png'),fullPage:true});
+    throw error;
+  } finally {await browser.close();}
+})().catch(error=>{console.error(error);process.exit(1);});

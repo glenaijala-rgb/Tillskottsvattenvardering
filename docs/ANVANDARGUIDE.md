@@ -40,7 +40,37 @@ Varje beräkning sparas. Du kan välja en äldre körning högst upp på resulta
 
 **Kopiera sparat projekt** skapar ett självständigt projekt. Spara ändringar först om de ska följa med. **Arkivera** gömmer ett projekt från den vanliga listan. Kryssa i **Visa arkiverade** för att öppna eller återställa det.
 
-Dina data finns i `data/projects.sqlite3`. Redigera inte databasfilen manuellt medan programmet körs. Att stänga webbläsarfliken stoppar inte servern. `Stoppa.ps1` stoppar programmets egen registrerade server om du behöver stänga den.
+Dina data finns i `data/projects.sqlite3`. Redigera inte databasfilen manuellt medan programmet körs. Att stänga webbläsarfliken stoppar inte servern. Spara arbetet och välj **Avsluta** i programmets lilla kontrollfönster.
+
+## Spara och öppna analysfiler, nytt i 0.31
+
+1. Välj **Spara analys som fil** i den övre raden. Välj var `.tsvanalys`-filen ska sparas. Även ofärdiga analyser kan sparas.
+2. Spara också regelbundet med **Spara projekt**. Det behåller arbetet i programmets lokala databas.
+3. Nästa gång väljer du **Öppna analys från fil**, antingen på startsidan eller under Mina projekt. Välj din `.tsvanalys`-fil.
+4. Analysen öppnas som en egen kopia med alla tidigare körningar och känslighetstester. Befintliga projekt skrivs inte över.
+
+Om webbläsaren använder nedladdning i stället för en spara-dialog: kontrollera att filen finns i Hämtade filer. PDF och Excel är rapporter; använd analysfilen för att fortsätta arbetet på en annan dator.
+
+Vid projektbyte kan du välja **Spara fil och fortsätt**, **Spara lokalt och fortsätt** eller **Avbryt**. Webbläsaren varnar vid stängning med ändringar när den tillåter det. Ett osparat utkast kan återställas nästa gång i samma webbläsare via **Återställ utkast**. Använd ändå de vanliga sparknapparna regelbundet.
+
+## Känslighetsanalys
+
+1. Gör först en beräkning under **Granska**.
+2. Öppna **6 Känslighetsanalys** efter Resultat.
+3. Välj åtgärd och dra ett reglage, eller skriv ett exakt värde. Ursprungsvärdet är markerat på skalan och visas i text.
+4. Jämför total kostnad, total nytta, totalt nettonuvärde och sannolikheten för positivt nettonuvärde. Ursprungligt värde, nytt värde och skillnad visas tillsammans.
+5. Välj **Återställ till ursprungsvärden** för att börja om. Du kan även välja ett tidigare sparat test.
+6. Välj **Exportera känslighetsrapport** för PDF eller **Skriv ut känslighetsanalys**. Spara hela analysen som fil för att ta med testerna.
+
+100 % för en effekt betyder den ursprungliga minskningen, inte att hela problemet försvinner. Investeringsreglaget skalar investeringen; övriga åtgärdskostnader behålls. Ränta, koldioxidvärdering och horisont gäller samtliga aktiva alternativ. Grundberäkningen ändras inte.
+
+## Nyttornas fördelning
+
+Resultat visar nyttorna i diagram och som belopp, med färger för **VA-huvudman** och **Övriga samhället**. Växla mellan **Per nyttotyp** och **Per aktör**. Den numeriska tabellen finns alltid kvar. Öppna **Vad avser nyttan?** för korta förklaringar.
+
+Under **Ändra fördelningen mellan aktörerna** kan du justera fördelningen. Fysiska översvämningsskador börjar med 50/50. Fastighetsägare och klimatnyttor ingår i Övriga samhället. Fördelningen ändrar inte den totala nyttan. Den sparas lokalt och följer med vid filexport och PDF-export.
+
+Diagrammen använder förväntade nuvärden (medelvärden), så att delarna summerar rätt. Resultatöversikten visar median P50. Sannolikhet för positivt nettonuvärde är andelen simuleringar med ett nettonuvärde större än noll; förändringen i känslighetsanalysen anges i procentenheter.
 
 ## Kvarvarande verifiering
 
