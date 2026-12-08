@@ -1,0 +1,64 @@
+# Säkerhetsgranskning – Tillskottsvattenvärdering 0.3.2
+
+Granskad 2026-12-08. Bedömningen gäller lokal exe-körning på stadens datorer. OpenShift behandlas som ett framtida driftalternativ, inte som en verifierad installation. Inga appfiler eller verksamhetsdata har ändrats.
+
+## Samlad bedömning
+
+Ingen kritisk eller hög teknisk sårbarhet har identifierats i de granskade kodvägarna för avsedd lokal körning. Det betyder inte att programmet är bevisat fritt från sårbarheter. Tre väsentliga verksamhetsrisker finns: okontrollerad programdistribution, otillräckligt skydd för lokala projekt och ofullständigt metodvaliderade beslutsunderlag. Dessa behandlas i den ifyllda Wordmallen. Mindre problem som portkonflikt, enstaka felaktig indata och tillfälligt avbrott har inte egna riskposter.
+
+Rekommendation: en begränsad pilot med godkänt programvarupaket, vanlig användarbehörighet och godkända data kan vara proportionerlig. För reguljär användning krävs ägarskap, uppdateringsrutin, lagringsbeslut och den metodvalidering som användningen kräver. OpenShift är främst motiverat vid flera användare, gemensamma projekt eller central förvaltning; appen kan inte flyttas dit oförändrad.
+
+## Bindning till källa och leverans
+
+- Källkod: `D:\kod\Tillskottsvattenvardering`, branch `main`, commit `bbecd5ea60c84e3f42102833045248a83566fd13`, VERSION `0.3.2`.
+- Paket: `D:\kod\Tillskottsvattenvardering\leverans\Tillskottsvattenvardering-v0.3.2-Windows.zip`.
+- ZIP SHA-256, omberäknad: `78292783701486718e0fd11975e51e56b1f825ed9e869ac25505d7c216d478d2`.
+- Manifest: samtliga 1 807 filhashar stämmer; inga extra filer. Ingen fil med databas-, analysfil- eller privata nyckelfiländelser hittades i paketet. Detta är inte en fullständig innehållsklassning av varje binärfil.
+- Exe SHA-256: `180c5fe07a9624f45f21fed6cf46e6781347ec2b972c805735d036600b7a81b1`; Authenticode-status `NotSigned`. Hashen är även jämförd med ZIP-manifestet i granskningsskriptet.
+- Manifestkontroll visar integritet mot det lokala manifestet. Den bevisar inte utgivarens identitet, frånvaro av skadlig kod eller en oberoende reproducerbar byggning från granskad källa.
+- Den äldre portabla v0.2-testversionen utan lagring är inte föremål för detta godkännandeförslag.
+
+## Verifierade skydd och avgränsningar
+
+| Yta | Kodbevis | Slutsats |
+|---|---|---|
+| Nätverksbindning | `portable_launcher.py:20–22, 46–55` | Servern binds till 127.0.0.1. Ingen lyssning på LAN-adress i den granskade startvägen. Lokal HTTP innebär därför inte att analysdata skickas okrypterat över stadens nät. |
+| Webbläsarangrepp | `backend/app.py:28–65` | TrustedHost begränsar värdnamn. Skrivande anrop kräver JSON och avvisar annan angiven Origin. Ingen tillåtande CORS är konfigurerad. CSP förbjuder främmande skript och inramning. Detta skyddar mot vanliga cross-site-anrop och DNS-rebinding, men är inte användarautentisering. |
+| Lokal åtkomst | `backend/app.py:33–60, 137–152, 229–252`; `backend/storage.py:63–79` | API:t saknar användaridentitet, behörighetskontroll och sessionshemlighet. Ett lokalt program kan anropa API:t utan Origin. En annan samtidigt inloggad Windows-användare på samma värd kan därför normalt nå den körande instansen via loopback, även om databasfilens ACL hindrar direkt filåtkomst. Detta har spårats i kod, inte provats med två Windows-konton. En angripare som redan kör med samma användares fulla rättigheter har däremot inte visats få en ny rättighetsnivå genom appen. |
+| SQL | `backend/storage.py:70–170`; `backend/app.py`; `backend/project_files.py:168–187` | Granskade databasoperationer använder parametriserade värden. Ingen SQL-injektionsväg identifierad. Statiska schemauttryck byggs inte av användardata. |
+| Filimport | `backend/app.py:44–60`; `backend/project_files.py:14, 26–94, 112–187` | JSON, storleksgräns 30 MB, strukturell kontroll, kontrollsumma och nya interna ID:n. Ingen pickle, eval eller körning av importerad kod identifierad. Kontrollerna bevisar inte att importerade resultat är sanna eller kommer från en betrodd avsändare. |
+| Resultatens äkthet | `backend/project_files.py:22–23, 64–94, 118, 134, 180` | En avsändare kan ändra lagrade resultat och räkna om den osignerade kontrollsumman. Importen räknar inte om alla resultat. Använd därför endast betrodda analysfiler och räkna om före beslut. Detta är en begränsning i bevisvärdet, inte ett påstående om kodexekvering eller ett brutet utlovat signaturskydd. |
+| Filåtkomst och backup | `backend/app.py:292–417`; `backend/storage.py:172–186` | Återställning begränsas till ett basnamn med rätt filändelse i backupmappen, öppnar källan skrivskyddat och skapar nya projekt. Databas och backup ligger normalt på samma dator; backupen är därmed inte skydd mot förlust av hela datorn. |
+| Rapporter | `backend/exports.py:75–99, 211–214` | Exceltext skrivs uttryckligen som strängar. PDF-text escapes innan formatering. Ingen observerad formelinjektion eller HTML-/PDF-markupinjektion i dessa vägar. |
+| Klient och återställning | `frontend/src/main.tsx:65–76, 1758, 1777–1781, 1908–1940` | API-anrop är relativa till lokal server. Osparade utkast kan lagras i webbläsarens localStorage. Att stänga appen eller radera exe-mappen rensar inte säkert samtliga sådana spår. |
+| Lagring och export | `backend/storage.py:21–61`; `backend/project_files.py:97–109`; `portable_launcher.py:20, 35–39` | SQLite och JSON-export har ingen egen kryptering. Analysfilen innehåller hela projekthistoriken, inte bara det som syns i aktuell vy. Personnamn kan ingå. Skyddet behöver komma från Windows-behörigheter, diskkryptering och godkänd lagring/delning. |
+| Utgående kommunikation och hemligheter | Backend, launcher, frontend/src, scripts, docs och tests granskade med riktad sökning | Ingen inbyggd telemetri, extern AI-användning, automatisk extern dataöverföring, skalkommando från indata eller inbäddad hemlighet identifierad. Launcher gör en lokal hälsokontroll och öppnar webbläsaren. Detta är kodgranskning, inte trafikmätning eller garantier för operativsystem/webbläsare. |
+| Paketering | `portable.spec`; `scripts/package_portable.py:17–39` | Python och bibliotek följer med; ingen separat Pythoninstallation krävs. Paketeringen stoppar kända användardatafiler och verifierar innehållets hashar. Ingen automatisk uppdateringsfunktion identifierad. En osignerad exe är inte i sig bevis på skadlig kod. |
+
+## Tre riskposter och deras förutsättningar
+
+Skalan i Worddokumentet är en uttryckligt preliminär 3×3-skala eftersom stadens beslutade matris inte fanns i de lästa underlagen. S=1 osannolik, 2 möjlig, 3 sannolik. K=1 begränsad, 2 betydande, 3 allvarlig konsekvens. Produkt 1–2 låg, 3–4 medel, 6–9 hög. K här betyder konsekvens, inte konfidentialitet i KRT. Bedömningarna gäller avgränsad intern analys, inte säkerhetsskyddsklassificerad data eller automatisk styrning av VA-anläggningar.
+
+1. **R1, programdistribution, medel (2×2):** Osignerad portabel leverans saknar i sig verifierad utgivare och förvaltningskedja. Om användare tar emot fel/utbytt paket eller gamla sårbara komponenter lämnas kvar kan kod köras med användarens behörigheter. Ingen sådan manipulation eller känd exploaterbar komponentbrist har konstaterats. Godkänd central paketering, signering eller betrodd hashtillåtelselista, komponentinventering och uppdateringsansvar sänker sannolikheten. Förväntad restnivå låg (1×2) först när åtgärderna verifierats.
+2. **R2, åtkomst och delning, medel (2×2):** Lokal databas, utkast, backup och fullständig export kan bli tillgängliga för fel person om lagringen/delningen är olämplig. API:t skiljer inte mellan lokala användare. På en personlig dator med en betrodd användare och godkänd lagring är scenariot väsentligt mer begränsat. Inför användarbunden API-session om lokal fleranvändning behövs; använd inte oförändrad app på en delad sessionsserver. Begränsa innehållet, skydda data/export/utkast och hantera backup utanför datorn vid bevarandebehov. Förväntad restnivå låg (1×2) under dessa villkor. Vid känsliga nät-/anläggningsuppgifter kan konsekvens och nivå bli högre och måste ombedömas.
+3. **R3, beslutsunderlag, medel (2×2):** Felaktiga metodantaganden eller importerade ändrade resultat kan ge fel prioritering av åtgärder. README, startanvisningen och VERSION_0.3.2 anger att Excel-jämförelsen och ARV-metodens slutgranskning kvarstår. Resultaten ska kvalitetssäkras och importerade analyser räknas om innan beslut. Förväntad restnivå låg (1×2) efter oberoende metodgranskning. Drift i OpenShift ändrar inte denna risk i sig. Stora investeringsbeslut kan motivera högre konsekvens än i denna avgränsade bedömning.
+
+## OpenShift och alternativ
+
+Nuvarande app är en lokal enanvändarapp. Den saknar central inloggning och projektbehörigheter. Dess Host- och Origin-kontroller accepterar lokal värd och HTTP, och startprogrammet kräver loopback. Att bara öppna porten eller ändra dessa kontroller för att få en Route att fungera skulle ta bort den centrala avgränsningen utan att ersätta den med användarskydd.
+
+För central drift behövs en serverstart som fungerar utan skrivbord, korrekt HTTPS/proxyhantering, stadens inloggning för samtliga API-vägar, dokumenterad och testad projektbehörighet, minimerat servicekonto, nätverkspolicy, resursgränser samt datalagring och backup som klarar podomstarter. SQLite på lokal containerdisk är inte en fleranvändar-/repliklösning; välj rätt persistent lagring eller en förvaltad databas och prova samtidighet. Verifiera det gemensamma Helm-chartet för just denna app. Ingen åtkomst till stadens OpenShift-kluster eller verkliga inställningar har gjorts.
+
+En IT-förvaltad lokal exe kan vara lämplig för få användare och fristående analyser. OpenShift kan ge bättre gemensam versionskontroll, behörighet och backup när dessa faktiskt konfigureras; det medför samtidigt ett centralt åtkomligt API och beroende av nät och plattformsdrift. En manuellt spridd ZIP har lägst införandeinsats men svagast gemensam versionskontroll. En Excelbaserad lösning ger bekant verktyg men behåller risker med kopior, datahantering och beräkningsfel; den tidigare grundfilen har dokumenterade metod-/formelavvikelser och är inte automatiskt säkrare.
+
+Microsoft beskriver att Windows App Control kan tillåta kod med utgivarcertifikat, hash eller betrodd installerare: [App Control and AppLocker Overview](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/appcontrol-and-applocker-overview). Red Hat beskriver att trafikbegränsning mellan workloads kräver konfigurerade nätverkspolicyer: [OpenShift Network policy](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/network_security/network-policy). Lästa 2026-12-08; dessa källor visar produktfunktioner, inte stadens faktiska konfiguration.
+
+## Underlag, klassning och granskningens begränsningar
+
+Originalmall och rutin hämtades från chatten [Riskbedömning API import](https://chatgpt.com/c/6b167fde-9258-83eb-a7bd-2feaad5c93da): Mall Fördjupad riskbedöming 260511.docx och Rutin Riskanalys vid förändringar i beräkningsplattformen 260427.docx. De faktiska filerna lästes, inte enbart tidigare svar. Rutinen skiljer nivå 2 för ny användning/användargrupp från nivå 3 för exempelvis ny datakälla eller extern exponering. Att Wordmallen används här är användarens önskemål och innebär inte att exe-körning automatiskt är en nivå 3-förändring.
+
+Klassningsfilen Informationsklassning – Beräkningsplatform 261028.xlsx, blad 2 Informationsklassning, anger 3–1–1 för geografiska/hydrauliska och samlade plattformsdata (rader 5, 6, 10–11) och 1–2–2 för källkod (rad 14). Ingen särskild klassning av denna apps projektdata har hittats. Ett förslag 1–2–1 i Word gäller endast avgränsade, icke känsliga analysuppgifter; det ersätter inte klassningen av verkliga data och ska fastställas av informationsägaren. KRT-tal ska inte förväxlas med denna rapports riskpoäng.
+
+Faktiskt genomfört: manuell statisk granskning av ovanstående gränser och utvalda befintliga tester, kod-/versionsidentifiering, filinventering i ZIP, 1 807 hashjämförelser, exe-signaturkontroll och dokumentgranskning. Inget oberoende granskarteam användes. Säkerhetspluginets startanrop svarade inte och avbröts; ingen genomförd automatiserad Codex Security-skanning åberopas.
+
+Inte genomfört: penetrationstest, tvåkontotest, driftprov på stadens dator, antivirusbedömning av paketet, aktuell fullständig CVE/SBOM-kontroll, dekompilering/reproducerbar binärbyggning eller kontroll av kommunens IT-policy och OpenShift-kluster. De 84 tester och exe-/webbläsarprov som redovisas i leveransens verifieringsfil är tidigare leveransbevis, inte tester omkörda i denna granskning. Källkodens rena Gitstatus kontrolleras även efter arbetet. Bedömningen är ett beslutsunderlag, inte ett registrerat säkerhetsgodkännande eller en accepterad rest-risk.
