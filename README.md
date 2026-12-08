@@ -12,6 +12,8 @@ En fristående Windows-version byggs också som ZIP. Packa upp hela mappen och d
 
 ## Läs detta
 
+- [Framtida idéer och utvecklingsspår](docs/FRAMTIDA_IDEER.md)
+
 - [Nyheter, åtgärdslista och verifiering i version 0.3.2](docs/VERSION_0.3.2.md)
 - [Versionshistorik](CHANGELOG.md)
 
