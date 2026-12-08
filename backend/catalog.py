@@ -110,6 +110,7 @@ def blank_project():
     start = datetime.now(ZoneInfo("Europe/Stockholm")).year + 1
     p = {
         "name": "Nytt värderingsprojekt",
+        "responsible": "",
         "area": "",
         "notes": "",
         "analysis": {

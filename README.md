@@ -1,4 +1,4 @@
-# Tillskottsvattenvärdering 0.31
+# Tillskottsvattenvärdering 0.3.2
 
 En lokal webbapp för samhällsekonomisk värdering av tillskottsvattenåtgärder, med sparade projekt i SQLite.
 
@@ -12,8 +12,7 @@ En fristående Windows-version byggs också som ZIP. Packa upp hela mappen och d
 
 ## Läs detta
 
-- [Nyheter och verifiering i version 0.31](docs/VERSION_0.31.md)
-- [Genomförd ändringslista 0.31](docs/ANDRINGSLISTA_v0.31.md)
+- [Nyheter, åtgärdslista och verifiering i version 0.3.2](docs/VERSION_0.3.2.md)
 - [Versionshistorik](CHANGELOG.md)
 
 - [Användarguide](docs/ANVANDARGUIDE.md)

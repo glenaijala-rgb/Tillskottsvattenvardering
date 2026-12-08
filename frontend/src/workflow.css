@@ -305,6 +305,7 @@
 .group-nav button.selected { outline: 2px solid #205348; outline-offset: -2px; }
 input.missing-input, .invalid-field input:not([type=checkbox]):not([type=range]) { background: #fff0ed; border-color: #c97769; }
 .missing-hint { display: block; color: #963f30; font-size: 11px; margin-top: 5px; }
+.water-distribution { margin: 8px 0 28px; padding: 18px; border: 1px solid #dce3db; border-radius: 8px; }
 .folded-parameter { border: 1px solid #dce3db; border-radius: 8px; margin: 14px 0; }
 .folded-parameter > summary { cursor: pointer; color: #254c40; font-weight: 600; padding: 18px; }
 .folded-content { padding: 0 18px 18px; }

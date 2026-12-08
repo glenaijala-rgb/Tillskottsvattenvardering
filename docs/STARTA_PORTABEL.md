@@ -1,4 +1,4 @@
-Tillskottsvattenvärdering 0.31 för Windows
+Tillskottsvattenvärdering 0.3.2 för Windows
 
 1. Högerklicka på ZIP-filen och välj Extrahera alla.
 2. Öppna den uppackade mappen.
@@ -26,11 +26,15 @@ Flyttar du programmet: flytta hela mappen, inklusive data och backups.
 Radera inte data-mappen. En ZIP för distribution innehåller inga användarprojekt.
 Den uppackade mappen behöver vara skrivbar, exempelvis i Dokument eller på D:.
 
-NYTT I 0.31
+NYTT I 0.3.2
 
-Steg 6 Känslighetsanalys har sju reglage med synliga ursprungsvärden.
-Resultat och PDF visar sannolikheten för positivt nettonuvärde.
-Nyttornas fördelning visas med diagram, aktörsgrupper och belopp.
+Menyn och Nästa följer samma ordning. Stödfält blir bara röda när deras egna
+obligatoriska uppgifter saknas. Översvämningsstödet kräver två kompletta rader.
+Mest troligt årsantal och minskad tillskottsvattenvolym visas med en decimal.
+Vattnets fördelning anges under Effekter, direkt efter minskningen.
+Ansvarig person kan anges vid projektnamnet och kommer med i PDF-rapporten.
+Vid projektbyte kan du välja Fortsätt utan att spara. Ett orört nytt projekt
+kan lämnas direkt utan sparfråga.
 
 Microsoft Excel-jämförelsen och ARV-metodens slutliga granskning återstår sedan
 tidigare versioner. De automatiska programtesterna ersätter inte dessa kontroller.

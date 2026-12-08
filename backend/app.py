@@ -16,6 +16,7 @@ from .project_files import export_project, import_project, validate_draft, MAX_B
 from .sensitivity import scenario, defaults
 
 ROOT = Path(__file__).resolve().parent.parent
+APP_VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 def create_app(database=None):
@@ -100,7 +101,7 @@ def create_app(database=None):
         return {
             "application": "tillskottsvattenvardering",
             "version": VERSION,
-            "application_version": (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
+            "application_version": APP_VERSION,
             "database": "SQLite",
             "instance": hashlib.sha256(str(store.path.resolve()).casefold().encode()).hexdigest()[:16],
             "method": "lokal-1",
@@ -148,7 +149,7 @@ def create_app(database=None):
     def project_file(id: str):
         document = export_project(store, id)
         return Response(dumps(document).encode("utf-8"), media_type="application/json", headers={
-            "Content-Disposition": 'attachment; filename="Analys-v0.31.tsvanalys"', "Cache-Control": "no-store"})
+            "Content-Disposition": f'attachment; filename="Analys-v{APP_VERSION}.tsvanalys"', "Cache-Control": "no-store"})
 
     @app.post("/api/import")
     def import_file(body: dict):
@@ -222,7 +223,7 @@ def create_app(database=None):
         from .exports import pdf_report
         report = {**base, "id": id, "created": row["created"], "input": entry["input"], "result": entry["result"],
                   "sensitivity": {"base": base, "parameters": entry["parameters"], "config": entry["config"]}}
-        return Response(pdf_report(report), media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="Kanslighetsanalys-v0.31.pdf"', "Cache-Control": "no-store"})
+        return Response(pdf_report(report), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="Kanslighetsanalys-v{APP_VERSION}.pdf"', "Cache-Control": "no-store"})
 
     @app.put("/api/projects/{id}")
     def save(id: str, body: dict):

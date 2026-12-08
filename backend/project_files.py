@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import uuid
+from pathlib import Path
 from .catalog import BASE, ALT, CATEGORIES
 from .engine import InputError, finite
 from .storage import dumps, now
@@ -11,6 +12,7 @@ from .benefits import allocation
 FORMAT = "tillskottsvatten-analysis"
 FORMAT_VERSION = 1
 MAX_BYTES = 30_000_000
+APP_VERSION = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
 
 
 def fail(message="Analysfilens innehåll eller struktur är ogiltig."):
@@ -26,6 +28,8 @@ def validate_draft(p):
     if not isinstance(p, dict): fail()
     if any(not isinstance(p.get(k), str) for k in ("name", "area", "notes")): fail("Projektet saknar namn, område eller beskrivning.")
     if not p["name"].strip(): fail("Ange projektnamn före sparande.")
+    if not isinstance(p.get("responsible", ""), str) or len(p.get("responsible", "")) > 200:
+        fail("Ansvarig person ska vara ett namn med högst 200 tecken.")
     if not isinstance(p.get("analysis"), dict) or not isinstance(p.get("helpers"), list): fail()
     if not isinstance(p.get("alternatives"), list) or not 1 <= len(p["alternatives"]) <= 3: fail()
     if not isinstance(p.get("excluded_groups", []), list) or any(not isinstance(g, str) for g in p.get("excluded_groups", [])): fail()
@@ -101,7 +105,7 @@ def export_project(store, project_id):
         origin = c.execute("SELECT payload FROM file_metadata WHERE project_id=?", (project_id,)).fetchone()
     payload = {"project": dict(p), "revisions": revisions, "runs": runs, "sensitivities": sensitivities, "sensitivity_states": states,
                "origin": json.loads(origin[0]) if origin else {"project_id": project_id}}
-    return {"format": FORMAT, "format_version": FORMAT_VERSION, "application_version": "0.31", "exported_at": now(),
+    return {"format": FORMAT, "format_version": FORMAT_VERSION, "application_version": APP_VERSION, "exported_at": now(),
             "payload": payload, "sha256": digest(payload)}
 
 

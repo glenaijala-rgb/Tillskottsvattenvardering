@@ -23,7 +23,7 @@ for path in args.build.rglob("*"):
         raise SystemExit("Byggmappen innehåller användardata. Paketet avbröts.")
 shutil.copytree(args.build, folder)
 shutil.copy2(root / "docs/STARTA_PORTABEL.md", folder / "LAS_MIG.txt")
-shutil.copy2(root / "docs/VERSION_0.31.md", folder / "Nyheter-0.31.txt")
+shutil.copy2(root / f"docs/VERSION_{version}.md", folder / f"Nyheter-{version}.txt")
 archive = args.output / f"Tillskottsvattenvardering-v{version}-Windows.zip"
 hashes = {}
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:

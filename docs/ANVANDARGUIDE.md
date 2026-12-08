@@ -51,7 +51,7 @@ Dina data finns i `data/projects.sqlite3`. Redigera inte databasfilen manuellt m
 
 Om webbläsaren använder nedladdning i stället för en spara-dialog: kontrollera att filen finns i Hämtade filer. PDF och Excel är rapporter; använd analysfilen för att fortsätta arbetet på en annan dator.
 
-Vid projektbyte kan du välja **Spara fil och fortsätt**, **Spara lokalt och fortsätt** eller **Avbryt**. Webbläsaren varnar vid stängning med ändringar när den tillåter det. Ett osparat utkast kan återställas nästa gång i samma webbläsare via **Återställ utkast**. Använd ändå de vanliga sparknapparna regelbundet.
+Vid projektbyte kan du välja **Spara fil och fortsätt**, **Spara lokalt och fortsätt**, **Fortsätt utan att spara** eller **Avbryt**. Fortsätt utan att spara kastar ändringar som inte sparats lokalt; redan sparade projekt och resultat finns kvar. Ett orört nytt projekt kan lämnas utan sparfråga. Webbläsaren varnar vid stängning med ändringar när den tillåter det. Ett osparat utkast kan återställas nästa gång i samma webbläsare via **Återställ utkast**. Använd ändå de vanliga sparknapparna regelbundet.
 
 ## Känslighetsanalys
 
@@ -120,3 +120,9 @@ Reningsverkets marginalvärden fylls automatiskt från stödet i nya projekt. **
 Fysiska skador, övriga konsekvenser och kostnader för bräddning är normalt hopfällda. Klicka på rubriken för att visa dem. Inga sparade värden tas bort när du fäller ihop eller byter vy.
 
 Under **Effekter** kan du skriva en minskning eller dra reglaget. Hela stapeln motsvarar nulägets mest troliga värde; den färgade delen visar minskningen. Procentsiffran uppdateras direkt. Eventuella osäkerhetsintervall kontrolleras fortfarande mot nuläget.
+
+## Nytt i 0.3.2
+
+Ange vid behov **Ansvarig person** vid projektnamnet. Namnet sparas med projektet och visas i rapporten för den valda körningen. Beräkna igen om ett nytt namn ska komma med i rapporten.
+
+Under **Åtgärder → Effekter** anger du fördelningen av borttaget tillskottsvatten direkt efter minskningen. Mest troligt minskat tillskottsvatten avrundas till en decimal när du lämnar fältet.

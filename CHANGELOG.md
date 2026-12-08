@@ -1,5 +1,17 @@
 # Versionshistorik
 
+## 0.3.2 – 2026-12-08
+
+- Fast ordning i vänstermenyn, Nästa och Tillbaka. Menyn flyttar inte längre punkter när uppgifter fylls i.
+- Beräkningsstödets fält markeras efter sina egna uppgifter. Bara två kompletta regnrader krävs för källaröversvämningar. Röd markering försvinner när värdet fylls i, även i klimat- och trafikstödet.
+- Mest troligt antal källaröversvämningar och minskad tillskottsvattenvolym visas med högst en decimal. Manuellt inmatade värden avrundas när fältet lämnas; beräkningsstödets precision bevaras vid enbart visning.
+- Fördelning av borttaget tillskottsvatten ligger under Effekter, direkt efter minskad tillskottsvattenvolym. Sparade andelar och beräkningsregler bevaras.
+- Ansvarig person sparas med projektet och analysfilen och visas i rapporter. PDF behåller sin befintliga grafiska profil och använder namnet från den valda körningen.
+- Orörda nya projekt kan lämnas utan sparfråga. Dialogen har även Fortsätt utan att spara; redan sparade projekt och resultat bevaras.
+- Ny fristående Windows-ZIP med versionsmärkning 0.3.2. Beräkningsmotor 1.3.0, databasschema 2 och analysfilformat 1 är oförändrade.
+
+Se [åtgärdslista och verifiering](docs/VERSION_0.3.2.md). Versionsnamnet 0.3.2 följer användarens beställning och ersätter programmärkningen 0.31.
+
 ## 0.31 – 2026-12-08
 
 - Eget steg 6 för känslighetsanalys. Sju reglage med synliga ursprungsvärden, faktiska enheter och skillnader. Samma beräkningsmotor och slumpfrö som grundkörningen.

@@ -3,7 +3,7 @@ const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = path.resolve('analysis/ui031');
+const out = path.resolve(process.env.TSV_TEST_OUTPUT || 'analysis/ui031');
 fs.mkdirSync(out, {recursive:true});
 (async () => {
   const browser = await chromium.launch({channel:'msedge', headless:true});

@@ -131,7 +131,7 @@ def excel_report(run):
     chart.legend = None
     chart.width, chart.height = 24, 11
     summary.add_chart(chart, f"B{max(13, summary.max_row+3)}")
-    metadata = [["Projektnamn", project["name"]], ["Beskrivning", project.get("notes", "")], ["Rapportversion", APP_VERSION], ["Beräkningsversion", result["version"]], ["Projektrevision", run["revision"]], ["Beräknad", stamp(run["created"])], ["Körnings-ID", run["id"]], ["Indata SHA-256", result["input_hash"]], ["Koldioxidmetod", "ASEK 8.1 (2019 års penningvärde)" if project["analysis"].get("carbon_asek") else "Manuellt fast värde"], ["Metod", result["method_note"]], ["Verifieringsstatus", result["validation_note"]]]
+    metadata = [["Projektnamn", project["name"]], ["Ansvarig person", project.get("responsible", "")], ["Beskrivning", project.get("notes", "")], ["Rapportversion", APP_VERSION], ["Beräkningsversion", result["version"]], ["Projektrevision", run["revision"]], ["Beräknad", stamp(run["created"])], ["Körnings-ID", run["id"]], ["Indata SHA-256", result["input_hash"]], ["Koldioxidmetod", "ASEK 8.1 (2019 års penningvärde)" if project["analysis"].get("carbon_asek") else "Manuellt fast värde"], ["Metod", result["method_note"]], ["Verifieringsstatus", result["validation_note"]]]
     setting_labels = {"start":"Startår", "end":"Slutår", "rate":"Diskonteringsränta, %", "carbon_asek":"Använd ASEK 8.1", "carbon":"Sparat manuellt koldioxidvärde, kr/kg CO2e (används endast i manuellt läge)", "seed":"Slumpfrö", "iterations":"Antal simuleringar"}
     metadata += [[setting_labels.get(key,key), "Ja" if value is True else "Nej" if value is False else value] for key, value in project["analysis"].items()]
     metadata += [["Andel mindre byggnader, %", project["small_share"]], ["Bortvalda områden", ", ".join(project.get("excluded_groups", []))]]
@@ -304,6 +304,8 @@ def pdf_report(run):
         para("Känslighetsrapport – åtgärder mot tillskottsvatten" if run.get("sensitivity") else "Värdering av åtgärder mot tillskottsvatten","h2"),
         para(f"Analysperiod {project['analysis']['start']}-{project['analysis']['end']}  |  Diskonteringsränta {fmt(project['analysis']['rate'],1)} %"),
         Spacer(1,12*mm)]
+    if project.get("responsible"):
+        story.append(para("Ansvarig person: " + project["responsible"]))
     if project.get("notes"):
         story += [para(project["notes"]),Spacer(1,8*mm)]
     story += [table(["I rapporten", "Underlag"], [["Resultat och jämförelse",f"{len(result['alternatives'])} aktiva åtgärdsalternativ"],["Osäkerhet",f"{result['iterations']:,} simuleringar, P05-P95".replace(","," ")],["Beräknad",stamp(run["created"])],["Version",f"Program {APP_VERSION} | beräkningsmotor {result['version']}"]],[width*.45,width*.55]),
@@ -385,6 +387,6 @@ def pdf_report(run):
     story += [para("Spårbarhet","h2"),para(f"Körning: {run['id']}\nIndata SHA-256: {result['input_hash']}\nBeräkningsmotor: {result['version']}. Slumptalsgenerator: {result['generator']}. Percentilmetod: {result['percentile_method']}.","small")]
     output=BytesIO()
     doc=SimpleDocTemplate(output,pagesize=A4,leftMargin=18*mm,rightMargin=18*mm,topMargin=25*mm,bottomMargin=24*mm,
-        title=project["name"],author="Tillskottsvattenvärdering",subject="Samhällsekonomisk värderingsrapport")
+        title=project["name"],author=project.get("responsible") or "Tillskottsvattenvärdering",subject="Samhällsekonomisk värderingsrapport")
     doc.build(story,onFirstPage=decorate,onLaterPages=decorate)
     return output.getvalue()

@@ -35,6 +35,7 @@ type Project = {
   excluded_groups?: string[];
   name: string;
   area: string;
+  responsible?: string;
   notes: string;
   analysis: {
     start: number;
@@ -183,6 +184,7 @@ function NumberField({
   grouped = !!unit?.includes("kr"),
   required = true,
   decimals,
+  inputDecimals,
 }: {
   label: string;
   shortLabel?: string;
@@ -196,6 +198,7 @@ function NumberField({
   grouped?: boolean;
   required?: boolean;
   decimals?: number;
+  inputDecimals?: number;
 }) {
   const display = (v: number | null) => {
     if (v == null) return "";
@@ -208,6 +211,7 @@ function NumberField({
   };
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState(() => display(value));
+  const edited = useRef(false);
   useEffect(() => {
     if (!focused) setText(display(value));
   }, [value, focused, grouped, decimals]);
@@ -226,16 +230,22 @@ function NumberField({
           inputMode="decimal"
           value={text}
           onFocus={() => {
+            edited.current = false;
             setFocused(true);
-            if (decimals !== undefined && value != null) setText(String(value).replace(".", ","));
+            if (decimals !== undefined && inputDecimals === undefined && value != null) setText(String(value).replace(".", ","));
           }}
           onChange={(e) => {
+            edited.current = true;
             setText(e.target.value);
             const v = parse(e.target.value);
             if (v === null || Number.isFinite(v)) onChange(v);
           }}
           onBlur={() => {
-            const v = parse(text);
+            let v = parse(text);
+            if (edited.current && v !== null && Number.isFinite(v) && inputDecimals !== undefined) {
+              v = Number(v.toFixed(inputDecimals));
+              if (v !== value) onChange(v);
+            }
             setFocused(false);
             setText(display(v !== null && !Number.isFinite(v) ? value : v));
           }}
@@ -254,21 +264,23 @@ function ParameterPanel({ label, collapsed, children }: {
     <summary>{label}</summary><div className="folded-content">{children}</div>
   </details>;
 }
-function ReductionBar({ label, unit, value, baseline, onChange }: {
+function ReductionBar({ label, unit, value, baseline, onChange, decimals }: {
   label: string; unit: string; value: P; baseline: P; onChange: (p: P) => void;
+  decimals?: number;
 }) {
   const total = baseline.mode;
   const ready = total != null && Number.isFinite(total) && total >= 0;
   const percent = ready && total! > 0 && value.mode != null ? value.mode / total! * 100 : 0;
   return <div className="reduction-bar">
     <div><strong>{value.mode == null || !ready ? "–" : fmt(percent, 1) + " %"}</strong><span> minskning (mest troligt)</span></div>
-    <input type="range" min={0} max={ready ? total! : 0} step="any"
+    <input type="range" min={0} max={ready ? total! : 0} step={decimals === undefined ? "any" : 10 ** -decimals}
       value={ready ? Math.min(total!, Math.max(0, value.mode ?? 0)) : 0}
       disabled={!ready || total === 0} aria-label={label + ", dragreglage"}
       aria-valuetext={`${fmt(percent, 1)} procent minskning`}
       style={{ "--reduction": `${Math.max(0, Math.min(100, percent))}%` } as React.CSSProperties}
       onChange={event => {
-        const mode = Number(event.target.value);
+        const entered = Number(event.target.value);
+        const mode = decimals === undefined ? entered : Number(entered.toFixed(decimals));
         onChange({ ...value, mode, low: value.low == null ? null : Math.min(value.low, mode),
           high: value.high == null ? null : Math.max(value.high, mode), derived: undefined });
       }} />
@@ -276,11 +288,12 @@ function ReductionBar({ label, unit, value, baseline, onChange }: {
   </div>;
 }
 function Parameters({ fields, values, onChange, support, errorScope, excludedGroups = [],
-  onGroupToggle, groupContent, examples = {}, activeGroup, baseline, requiredFields = true,
+  onGroupToggle, groupContent, afterParameter, examples = {}, activeGroup, baseline, requiredFields = true,
 }: {
   activeGroup?: string; baseline?: Record<string, P>;
   requiredFields?: boolean;
   groupContent?: (group: string) => React.ReactNode;
+  afterParameter?: (key: string) => React.ReactNode;
   examples?: Record<string, [number | null, number, number | null]>;
   excludedGroups?: string[]; onGroupToggle?: (group: string, excluded: boolean) => void;
   errorScope?: string; support?: (key: string) => React.ReactNode;
@@ -320,10 +333,11 @@ function Parameters({ fields, values, onChange, support, errorScope, excludedGro
             {examples[key] && [value.low,value.mode,value.high].every((v,i) => v === examples[key][i]) && <p className="source-label">Startvärde från Göteborgsexemplet · kontrollera att det passar området.</p>}
             {help[key] && <p>{help[key][0]}</p>}
           </>;
-          return <FieldValidation key={key} path={errorScope ? errorScope + "." + key : undefined}>
+          return <div key={key}>
+            {fieldSupport && <div className="supported-heading"><strong>{label}</strong>{fieldSupport}</div>}
+            <FieldValidation path={errorScope ? errorScope + "." + key : undefined}>
             {key === "arv_ground" && <p className="notice">Marginalvärdena ska inte användas vid stora flödesförändringar, exempelvis när allt tillskottsvatten tas bort. ARV-metoden är ännu inte slutligt granskad.</p>}
             <ParameterPanel label={label} collapsed={collapsed}>
-              {fieldSupport && <div className="supported-heading"><strong>{label}</strong>{fieldSupport}</div>}
               <div className={current ? "effect-with-bar" : ""}>
                 <div className={"parameter-row " + (uncertain ? "with-interval" : "fixed-value")}>
                   <div>{!fieldSupport && !collapsed && <strong>{label}</strong>}<small>{unit}</small>{choice}</div>
@@ -331,13 +345,14 @@ function Parameters({ fields, values, onChange, support, errorScope, excludedGro
                     const caption = arv ? {low:"P05",mode:"P50",high:"P95"}[k] : {low:"Min",mode:"Mest troligt",high:"Max"}[k];
                     return <NumberField key={k} grouped={unit.includes("kr")} label={`${label}, ${caption.toLowerCase()}`}
                       shortLabel={caption} value={value[k]} required={requiredFields && (k === "mode" || value.low != null || value.high != null)}
-                      decimals={key === "traffic" ? 0 : key.startsWith("arv_") ? 1 : undefined}
+                      decimals={key === "traffic" ? 0 : key.startsWith("arv_") || (k === "mode" && ["floods", "volume_reduction"].includes(key)) ? 1 : undefined}
+                      inputDecimals={["floods", "volume_reduction"].includes(key) && k === "mode" ? 1 : undefined}
                       onChange={v => onChange(key, {...value, [k]:v, excluded:false, derived:undefined,
                         source:value.source.startsWith("Beräkningshjälp:") ? "Eget värde" : value.source,
                         note:value.source.startsWith("Beräkningshjälp:") ? "Manuellt ändrat; tidigare stödberäkning finns kvar som underlag." : value.note})} />;
                   })}
                 </div>
-                {current && <ReductionBar label={label} unit={unit} value={value} baseline={current} onChange={v => onChange(key,v)} />}
+                {current && <ReductionBar label={label} unit={unit} value={value} baseline={current} decimals={key === "volume_reduction" ? 1 : undefined} onChange={v => onChange(key,v)} />}
               </div>
               <label className="check uncertainty-choice"><input type="checkbox" checked={uncertain} disabled={value.low != null || value.high != null}
                 onChange={e => setExpanded({...expanded,[key]:e.target.checked})} />Ange ett osäkerhetsintervall</label>
@@ -358,7 +373,9 @@ function Parameters({ fields, values, onChange, support, errorScope, excludedGro
                 </>}
               </details>
             </ParameterPanel>
-          </FieldValidation>;
+            </FieldValidation>
+            {afterParameter?.(key)}
+          </div>;
         })}
       </>}
     </section>
@@ -875,7 +892,7 @@ function Helpers({
               {result.expected !== undefined && (
                 <div>
                   <span>Förväntat antal</span>
-                  <strong>{fmt(result.expected, 3)} st/år</strong>
+                  <strong>{fmt(result.expected, 1)} st/år</strong>
                 </div>
               )}
             </div>
@@ -1157,6 +1174,7 @@ function Results({
             Sparad värdering · {new Date(run.created).toLocaleString("sv-SE")}
           </p>
           <h1>{run.input.name}</h1>
+          {run.input.responsible && <p>Ansvarig person: {run.input.responsible}</p>}
           <p>
             {run.input.area} · {run.input.analysis.start}–
             {run.input.analysis.end} · {run.input.analysis.rate} % ränta
@@ -1529,10 +1547,7 @@ function GroupNav({
   return (
     <nav className="group-nav" aria-label="Delar i aktuellt steg">
       <p className="eyebrow">EN DEL I TAGET</p>
-      {[...groups].sort((a,b) => {
-        const rank = (g:string) => g === "Övrigt" ? 3 : /saknas|Kontrollera|Komplettera/.test(status(g)) ? 0 : status(g) === "Inte aktuellt" ? 2 : 1;
-        return rank(a)-rank(b);
-      }).map((group) => (
+      {groups.map((group) => (
         <button
           key={group}
           aria-current={active === group ? "step" : undefined}
@@ -1588,6 +1603,7 @@ function App() {
   const [analysisPending, setAnalysisPending] = useState(0);
   const [fileDirty, setFileDirty] = useState(false);
   const [fileStatus, setFileStatus] = useState("");
+  const [initialDraft, setInitialDraft] = useState<string | null>(null);
   const [leaveAction, setLeaveAction] = useState<(() => Promise<void>) | null>(null);
   const [recovery, setRecovery] = useState<any>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1645,7 +1661,7 @@ function App() {
       if (Number.isInteger(index)) setAltIndex(index);
       const key = path.split(".")[3];
       setAlternativeGroup(
-        catalog?.alternative.find((f: Field) => f[0] === key)?.[3] ||
+        path.endsWith(".shares") ? "Effekter" : catalog?.alternative.find((f: Field) => f[0] === key)?.[3] ||
           "Om åtgärden",
       );
     } else if (path.startsWith("baseline") || path === "small_share") {
@@ -1723,7 +1739,7 @@ function App() {
     return ()=>{cancelled=true;};
   }, [arvSettings, saved?.id]);
   const dirty =
-    !!project && JSON.stringify(project) !== JSON.stringify(saved?.data);
+    !!project && snapshot !== (saved ? JSON.stringify(saved.data) : initialDraft);
   const stepComplete = (key: string) => {
     if (!project || completion?.snapshot !== snapshot) return false;
     if (key === "results") return !!run?.result && !dirty && run.revision === saved?.revision;
@@ -1837,6 +1853,8 @@ function App() {
     setFieldIssues([]);
     setSaved(p);
     setProject(p.data);
+    setInitialDraft(null);
+    setAltIndex(0);
     setFileDirty(false); setFileStatus("");
     const rs = await api("/projects/" + id + "/runs");
     setRuns(rs);
@@ -1861,9 +1879,12 @@ function App() {
   };
   const create = async (example = false) => {
     setFieldIssues([]);
-    setProject(await api("/template?example=" + example));
+    const draft = await api("/template?example=" + example);
+    setProject(draft);
+    setInitialDraft(example ? null : JSON.stringify(draft));
+    setAltIndex(0);
     setSaved(null);
-    setFileDirty(true); setFileStatus("");
+    setFileDirty(example); setFileStatus("");
     setRun(null);
     setRuns([]);
     setTab("project");
@@ -1979,7 +2000,8 @@ function App() {
         (issue) =>
           issue.path.startsWith(prefix) &&
           (members.some((f) => issue.path.endsWith("." + f[0])) ||
-            (group === "Om åtgärden" && !issue.path.includes(".params."))),
+            (group === "Om åtgärden" && !issue.path.includes(".params.") && !issue.path.endsWith(".shares")) ||
+            (group === "Effekter" && issue.path.endsWith(".shares"))),
       ) ||
       (!alternative &&
         group === "Källaröversvämningar" &&
@@ -1989,8 +2011,9 @@ function App() {
     if (alternative && !project.alternatives[altIndex]?.active) return "Inte aktuellt";
     if (!members.length) {
       const a = project.alternatives[altIndex];
-      return !a?.name?.trim() || a.start == null || a.end == null || a.shares.some(v=>v==null) ? "Komplettera" : "Klart";
+      return !a?.name?.trim() || a.start == null || a.end == null ? "Komplettera" : "Klart";
     }
+    if (alternative && group === "Effekter" && project.alternatives[altIndex].shares.some(v=>v==null)) return "Komplettera";
     const included = members.filter(
       ([key]) =>
         !params?.[key]?.excluded &&
@@ -2084,7 +2107,27 @@ function App() {
   return (
     <div className={"app guided-app" + (libraryOpen ? " library-open" : "")}>
       <input className="import-input" ref={fileInput} type="file" accept=".tsvanalys,.json" aria-label="Importera analysfil" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) importFile(file); }} />
-      {leaveAction && <div className="save-dialog-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="save-dialog-title" className="save-dialog"><h2 id="save-dialog-title">Spara innan du lämnar?</h2><p>Det finns ändringar som ännu inte har sparats till analysfil. Välj en flyttbar fil eller spara projektet lokalt på denna dator.</p><div className="save-dialog-actions"><button className="primary" disabled={busy || analysisPending > 0} onClick={() => execute(async () => { if (await exportFile()) { const action = leaveAction; setLeaveAction(null); await action(); } })}>Spara fil och fortsätt</button><button disabled={busy || analysisPending > 0} onClick={() => execute(async () => { if (dirty || !saved) await save(); const action = leaveAction; setLeaveAction(null); await action(); })}>Spara lokalt och fortsätt</button><button disabled={busy} onClick={() => setLeaveAction(null)}>Avbryt</button></div></section></div>}
+      {leaveAction && <div className="save-dialog-backdrop">
+        <section role="dialog" aria-modal="true" aria-labelledby="save-dialog-title" className="save-dialog">
+          <h2 id="save-dialog-title">Spara innan du lämnar?</h2>
+          <p>Det finns ändringar som ännu inte har sparats till analysfil. Välj en flyttbar fil eller spara projektet lokalt på denna dator.</p>
+          <p>Fortsätt utan att spara kastar ändringar som inte sparats lokalt. Redan sparade projekt och resultat finns kvar.</p>
+          <div className="save-dialog-actions">
+            <button className="primary" disabled={busy || analysisPending > 0} onClick={() => execute(async () => {
+              if (await exportFile()) { const action = leaveAction; setLeaveAction(null); await action(); }
+            })}>Spara fil och fortsätt</button>
+            <button disabled={busy || analysisPending > 0} onClick={() => execute(async () => {
+              if (dirty || !saved) await save(); const action = leaveAction; setLeaveAction(null); await action();
+            })}>Spara lokalt och fortsätt</button>
+            <button disabled={busy || analysisPending > 0} onClick={() => execute(async () => {
+              const action = leaveAction;
+              localStorage.removeItem("tsv-v031-recovery"); setRecovery(null);
+              setLeaveAction(null); await action();
+            })}>Fortsätt utan att spara</button>
+            <button disabled={busy} onClick={() => setLeaveAction(null)}>Avbryt</button>
+          </div>
+        </section>
+      </div>}
       <aside
         className="sidebar no-print"
         aria-label="Projektbibliotek"
@@ -2203,7 +2246,7 @@ function App() {
             Mina projekt
           </button>
           <strong className="toolbar-title">
-            Tillskottsvattenvärdering <small>0.31</small>
+            Tillskottsvattenvärdering <small>0.3.2</small>
           </strong>
           <span className={"status " + (dirty ? "unsaved" : "")}>
             {busy
@@ -2212,7 +2255,7 @@ function App() {
                 ? "Osparade ändringar"
                 : saved
                   ? "Sparat"
-                  : "Inget projekt öppet"}
+                  : project ? "Nytt projekt" : "Inget projekt öppet"}
           </span>
           <div>
             <button
@@ -2253,7 +2296,7 @@ function App() {
             </button>
           </div>
         </div>
-        {project && <div className="save-file-status no-print"><span>{analysisPending > 0 ? "Sparar analysdata…" : dirty || fileDirty ? "Ändringar finns som inte sparats till analysfil." : fileStatus || "Projektet finns sparat lokalt. Spara en analysfil för en flyttbar kopia."}</span>{fileStatus && (dirty || fileDirty) && <span>{fileStatus}</span>}</div>}
+        {project && <div className="save-file-status no-print"><span>{analysisPending > 0 ? "Sparar analysdata…" : dirty || fileDirty ? "Ändringar finns som inte sparats till analysfil." : fileStatus || (saved ? "Projektet finns sparat lokalt. Spara en analysfil för en flyttbar kopia." : "Nytt projekt. Spara projektet eller en analysfil när du vill behålla det.")}</span>{fileStatus && (dirty || fileDirty) && <span>{fileStatus}</span>}</div>}
         {recovery && !project && <section className="file-recovery"><strong>Ett osparat utkast finns från {new Date(recovery.date).toLocaleString("sv-SE")}.</strong><button onClick={() => execute(async () => { let prior = null; if (recovery.savedId) { try { prior = await api("/projects/" + recovery.savedId); } catch { /* Recover as a new project if the old database is unavailable. */ } } setSaved(prior?.revision === recovery.savedRevision ? prior : null); setProject(recovery.project); setFileDirty(true); setRecovery(null); })}>Återställ utkast</button><button onClick={() => { localStorage.removeItem("tsv-v031-recovery"); setRecovery(null); }}>Ta bort återställningskopian</button></section>}
         {message && (
           <div role="alert" className="message no-print">
@@ -2346,6 +2389,11 @@ function App() {
                           />
                         </label>
                       </FieldValidation>
+                      <label className="field">
+                        Ansvarig person
+                        <input value={project.responsible || ""} maxLength={200}
+                          onChange={e => patch({responsible: e.target.value})} />
+                      </label>
                       <label className="field">
                         Beskrivning och anteckningar
                         <textarea
@@ -2687,6 +2735,15 @@ function App() {
                                 }
                               />
                             </div>
+
+                          </section>
+                        )}
+                        {alternativeGroup !== "Om åtgärden" && (
+                          <Parameters
+                            activeGroup={alternativeGroup}
+                            baseline={project.baseline}
+                            key={alt.id}
+                            afterParameter={key => key === "volume_reduction" ? <div className="water-distribution">
                             <h3>Fördelning av borttaget tillskottsvatten</h3>
                             <p>
                               Andelarna gäller den volym som åtgärden tar bort,
@@ -2737,13 +2794,7 @@ function App() {
                               ))}
                             </div>
                             {sharesInvalid && <p id="share-total" className="field-error" role="status">{shareError}</p>}
-                          </section>
-                        )}
-                        {alternativeGroup !== "Om åtgärden" && (
-                          <Parameters
-                            activeGroup={alternativeGroup}
-                            baseline={project.baseline}
-                            key={alt.id}
+                            </div> : null}
                             support={(key) => {
                               const kind = {
                                 construction_co2: "climate",
