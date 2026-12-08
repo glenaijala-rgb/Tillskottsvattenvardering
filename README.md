@@ -1,4 +1,4 @@
-# Tillskottsvattenvärdering 0.2
+# Tillskottsvattenvärdering 0.3
 
 En lokal webbapp för samhällsekonomisk värdering av tillskottsvattenåtgärder, med sparade projekt i SQLite.
 
@@ -10,7 +10,8 @@ Programmet öppnas på `http://127.0.0.1:8765`. Välj **Mina projekt → Öppna 
 
 ## Läs detta
 
-- [Nyheter och verifiering i version 0.2](docs/VERSION_0.2.md)
+- [Nyheter, ändringslista och verifiering i version 0.3](docs/VERSION_0.3.md)
+- [Versionshistorik](CHANGELOG.md)
 
 - [Användarguide](docs/ANVANDARGUIDE.md)
 - [Verifiering och kvarstående begränsningar](docs/VERIFIERING.md)

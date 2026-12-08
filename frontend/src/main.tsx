@@ -39,6 +39,7 @@ type Project = {
     end: number;
     rate: number;
     carbon: number | null;
+    carbon_asek?: boolean;
     seed: number;
     iterations: number;
   };
@@ -178,6 +179,8 @@ function NumberField({
   readOnly = false,
   invalid = false,
   grouped = !!unit?.includes("kr"),
+  required = true,
+  decimals,
 }: {
   label: string;
   shortLabel?: string;
@@ -189,9 +192,12 @@ function NumberField({
   readOnly?: boolean;
   invalid?: boolean;
   grouped?: boolean;
+  required?: boolean;
+  decimals?: number;
 }) {
   const display = (v: number | null) => {
     if (v == null) return "";
+    if (decimals !== undefined) return fmt(v, decimals);
     const [integer, fraction] = String(v).split(".");
     const whole = grouped
       ? integer.replace(/\B(?=(\d{3})+(?!\d))/g, " ")
@@ -202,7 +208,7 @@ function NumberField({
   const [text, setText] = useState(() => display(value));
   useEffect(() => {
     if (!focused) setText(display(value));
-  }, [value, focused, grouped]);
+  }, [value, focused, grouped, decimals]);
   return (
     <FieldValidation path={errorPath}>
       <label className="field">
@@ -210,6 +216,8 @@ function NumberField({
         {unit && <span className="unit">{unit}</span>}
         <input
           aria-label={label}
+          aria-required={required && !readOnly}
+          className={required && !readOnly && value == null ? "missing-input" : ""}
           readOnly={readOnly}
           aria-invalid={invalid || undefined}
           data-live-invalid={invalid ? "true" : undefined}
@@ -217,7 +225,7 @@ function NumberField({
           value={text}
           onFocus={() => {
             setFocused(true);
-            if (grouped) setText(text.replace(/\s/g, ""));
+            if (decimals !== undefined && value != null) setText(String(value).replace(".", ","));
           }}
           onChange={(e) => {
             setText(e.target.value);
@@ -231,349 +239,128 @@ function NumberField({
           }}
         />
       </label>
+      {required && !readOnly && value == null && <small className="missing-hint">Obligatorisk uppgift</small>}
       {helpKey && <FieldInfo label={label} helpKey={helpKey} />}
     </FieldValidation>
   );
 }
-function Parameters({
-  fields,
-  values,
-  onChange,
-  support,
-  errorScope,
-  excludedGroups = [],
-  onGroupToggle,
-  groupContent,
-  examples = {},
-  activeGroup,
-  baseline,
+function ParameterPanel({ label, collapsed, children }: {
+  label: string; collapsed: boolean; children: React.ReactNode;
+}) {
+  if (!collapsed) return <div className="parameter">{children}</div>;
+  return <details className="parameter folded-parameter">
+    <summary>{label}</summary><div className="folded-content">{children}</div>
+  </details>;
+}
+function ReductionBar({ label, unit, value, baseline, onChange }: {
+  label: string; unit: string; value: P; baseline: P; onChange: (p: P) => void;
+}) {
+  const total = baseline.mode;
+  const ready = total != null && Number.isFinite(total) && total >= 0;
+  const percent = ready && total! > 0 && value.mode != null ? value.mode / total! * 100 : 0;
+  return <div className="reduction-bar">
+    <div><strong>{value.mode == null || !ready ? "–" : fmt(percent, 1) + " %"}</strong><span> minskning (mest troligt)</span></div>
+    <input type="range" min={0} max={ready ? total! : 0} step="any"
+      value={ready ? Math.min(total!, Math.max(0, value.mode ?? 0)) : 0}
+      disabled={!ready || total === 0} aria-label={label + ", dragreglage"}
+      aria-valuetext={`${fmt(percent, 1)} procent minskning`}
+      style={{ "--reduction": `${Math.max(0, Math.min(100, percent))}%` } as React.CSSProperties}
+      onChange={event => {
+        const mode = Number(event.target.value);
+        onChange({ ...value, mode, low: value.low == null ? null : Math.min(value.low, mode),
+          high: value.high == null ? null : Math.max(value.high, mode), derived: undefined });
+      }} />
+    <div className="reduction-scale"><span>0 %</span><span>100 % · {ready ? fmt(total!, 2) + " " + unit : "Nuläge saknas"}</span></div>
+  </div>;
+}
+function Parameters({ fields, values, onChange, support, errorScope, excludedGroups = [],
+  onGroupToggle, groupContent, examples = {}, activeGroup, baseline, requiredFields = true,
 }: {
-  activeGroup?: string;
-  baseline?: Record<string, P>;
+  activeGroup?: string; baseline?: Record<string, P>;
+  requiredFields?: boolean;
   groupContent?: (group: string) => React.ReactNode;
   examples?: Record<string, [number | null, number, number | null]>;
-  excludedGroups?: string[];
-  onGroupToggle?: (group: string, excluded: boolean) => void;
-  errorScope?: string;
-  support?: (key: string) => React.ReactNode;
-  fields: Field[];
-  values: Record<string, P>;
-  onChange: (key: string, p: P) => void;
+  excludedGroups?: string[]; onGroupToggle?: (group: string, excluded: boolean) => void;
+  errorScope?: string; support?: (key: string) => React.ReactNode;
+  fields: Field[]; values: Record<string, P>; onChange: (key: string, p: P) => void;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  return (
-    <>
-      {[...new Set(fields.map((x) => x[3]))]
-        .filter((g) => !activeGroup || g === activeGroup)
-        .map((group) => (
-          <section className="card" key={group}>
-            <div className="section-title">
-              <h2>{group}</h2>
-              {onGroupToggle &&
-                [
-                  "Rening",
-                  "Pumpning",
-                  "Källaröversvämningar",
-                  "Bräddning",
-                ].includes(group) && (
-                  <label className="exclude-choice">
-                    <input
-                      type="checkbox"
-                      aria-label={group + ": Inte aktuellt"}
-                      checked={excludedGroups.includes(group)}
-                      onChange={(e) => onGroupToggle(group, e.target.checked)}
-                    />
-                    Inte aktuellt
-                  </label>
-                )}
-            </div>
-            {!(onGroupToggle && excludedGroups.includes(group)) && (
-              <>
-                {groupContent?.(group)}
-                <details className="field-info">
-                  <summary>
-                    <span className="info-icon" aria-hidden="true">
-                      i
-                    </span>{" "}
-                    Om min, mest troligt och max
-                  </summary>
-                  <p>
-                    Min och max beskriver osäkerheten i uppgiften. Mest troligt
-                    är det troligaste utfallet, inte medelvärdet. Ange endast
-                    mest troligt för ett fast värde; annars krävs både min och
-                    max. Programmet använder en beta-PERT-fördelning för osäkra
-                    indata. Resultatets P50 är medianen av simuleringarna och är
-                    inte samma sak som inmatningens mest troliga värde.
-                  </p>
-                </details>
-                {fields
-                  .filter((x) => x[3] === group)
-                  .map(([key, label, unit]) => {
-                    const p = values[key];
-                    const fieldSupport = support?.(key);
-                    const uncertain =
-                      p.low != null || p.high != null || !!expanded[key];
-                    const baselineKey = (
-                      {
-                        volume_reduction: "volume",
-                        flood_reduction: "floods",
-                        overflow_reduction: "overflow",
-                      } as Record<string, string>
-                    )[key];
-                    const current = baselineKey
-                      ? baseline?.[baselineKey]
-                      : undefined;
-                    const inherited =
-                      (key === "flood_reduction" &&
-                        excludedGroups.includes("Källaröversvämningar")) ||
-                      (key === "overflow_reduction" &&
-                        excludedGroups.includes("Bräddning"));
-                    const canExclude =
-                      !!errorScope &&
-                      [
-                        "other",
-                        "investment",
-                        "construction_co2",
-                        "traffic",
-                        "renewal",
-                        "other_cost",
-                        "other_benefit",
-                        "flood_reduction",
-                        "overflow_reduction",
-                      ].includes(key);
-                    const excluded = inherited || p.excluded === true;
-                    const choice = canExclude && (
-                      <label className="exclude-choice">
-                        <input
-                          type="checkbox"
-                          aria-label={label + ": Inte aktuellt"}
-                          checked={excluded}
-                          disabled={inherited}
-                          onChange={(e) =>
-                            onChange(key, { ...p, excluded: e.target.checked })
-                          }
-                        />
-                        {inherited
-                          ? "Inte aktuellt i nuläget"
-                          : "Inte aktuellt"}
-                      </label>
-                    );
-                    if (excluded)
-                      return (
-                        <div className="excluded-row" key={key}>
-                          <strong>{label}</strong>
-                          {choice}
-                        </div>
-                      );
-                    return (
-                      <FieldValidation
-                        key={key}
-                        path={errorScope ? errorScope + "." + key : undefined}
-                      >
-                        <div className="parameter">
-                          {fieldSupport && (
-                            <div className="supported-heading">
-                              <strong>{label}</strong>
-                              {fieldSupport}
-                            </div>
-                          )}
-                          <div
-                            className={
-                              "parameter-row " +
-                              (uncertain ? "with-interval" : "fixed-value")
-                            }
-                          >
-                            <div>
-                              {!fieldSupport && <strong>{label}</strong>}
-                              <small>{unit}</small>
-                              {choice}
-                            </div>
-                            {(uncertain
-                              ? (["low", "mode", "high"] as const)
-                              : (["mode"] as const)
-                            ).map((k) => (
-                              <NumberField
-                                key={k}
-                                grouped={unit.includes("kr")}
-                                label={`${label}, ${{ low: "min", mode: "mest troligt", high: "max" }[k]}`}
-                                shortLabel={
-                                  {
-                                    low: "Min",
-                                    mode: "Mest troligt",
-                                    high: "Max",
-                                  }[k]
-                                }
-                                value={p[k]}
-                                onChange={(v) =>
-                                  onChange(key, {
-                                    ...p,
-                                    [k]: v,
-                                    derived: undefined,
-                                    source: p.source.startsWith(
-                                      "Beräkningshjälp:",
-                                    )
-                                      ? "Eget värde"
-                                      : p.source,
-                                    note: p.source.startsWith(
-                                      "Beräkningshjälp:",
-                                    )
-                                      ? "Manuellt ändrat; tidigare stödberäkning finns kvar som underlag."
-                                      : p.note,
-                                  })
-                                }
-                              />
-                            ))}
-                          </div>
-                          <label className="check uncertainty-choice">
-                            <input
-                              type="checkbox"
-                              checked={uncertain}
-                              disabled={p.low != null || p.high != null}
-                              onChange={(e) =>
-                                setExpanded({
-                                  ...expanded,
-                                  [key]: e.target.checked,
-                                })
-                              }
-                            />
-                            Ange ett osäkerhetsintervall
-                          </label>
-                          {uncertain && (
-                            <small className="interval-note">
-                              För ett fast värde: töm både min och max.
-                              Uppgifterna tas aldrig bort när du byter vy.
-                            </small>
-                          )}
-                          {current && (
-                            <p className="baseline-reference">
-                              Nuläge:{" "}
-                              {current.mode == null
-                                ? "uppgift saknas"
-                                : `${fmt(current.mode, 3)} ${unit} (mest troligt)`}
-                              {current.low != null &&
-                                ` · Min ${fmt(current.low, 3)} ${unit}`}
-                              . Minskningen får inte överstiga nuläget.
-                            </p>
-                          )}
-                          {p.derived && (
-                            <p className="source-label">
-                              Kopplat till beräkningsstöd. Manuell ändring av
-                              värdena bryter kopplingen.
-                            </p>
-                          )}
-                          {p.source && (
-                            <p className="source-label">Källa: {p.source}</p>
-                          )}
-                          {examples[key] &&
-                            [p.low, p.mode, p.high].every(
-                              (v, i) => v === examples[key][i],
-                            ) && (
-                              <p className="source-label">
-                                Startvärde från Göteborgsexemplet · kontrollera
-                                att det passar området.
-                              </p>
-                            )}
-                          {help[key] && (
-                            <div className="field-help">
-                              <p>{help[key][0]}</p>
-                            </div>
-                          )}
-                          {key === "arv_ground" && (
-                            <p className="notice">
-                              Marginalvärdena ska inte användas vid stora
-                              flödesförändringar, exempelvis när allt
-                              tillskottsvatten tas bort. ARV-metoden är ännu
-                              inte slutligt granskad.
-                            </p>
-                          )}
-                          <details className="field-info">
-                            <summary aria-label={"Information om " + label}>
-                              <span className="info-icon" aria-hidden="true">
-                                i
-                              </span>{" "}
-                              Information
-                            </summary>
-                            {help[key] && (
-                              <>
-                                <p>{help[key][1]}</p>
-                                {unit.startsWith("kr") && (
-                                  <p>
-                                    Ange värdet av faktisk resursåtgång utan
-                                    moms, inflation, avskrivningar och
-                                    låneränta. Ta med kostnaden oavsett vem i
-                                    samhället som bär den och undvik
-                                    dubbelräkning.
-                                  </p>
-                                )}
-                                <small>
-                                  Bearbetat från grundfilens Vägledning.
-                                </small>
-                              </>
-                            )}
-                            {examples[key] && (
-                              <div className="example-info">
-                                <h4>Startvärde från Göteborgsexemplet</h4>
-                                <p>
-                                  Min:{" "}
-                                  {examples[key][0] === null
-                                    ? "–"
-                                    : fmt(examples[key][0], 5)}{" "}
-                                  · Mest troligt: {fmt(examples[key][1], 5)} ·
-                                  Max:{" "}
-                                  {examples[key][2] === null
-                                    ? "–"
-                                    : fmt(examples[key][2], 5)}{" "}
-                                  {unit}.
-                                </p>
-                                <p>
-                                  Källa: TSV KNA.xlsb, blad Nuläge,
-                                  exempelkolumner G–I, rad{" "}
-                                  {fields.find((f) => f[0] === key)?.[4]}.
-                                  Historiska exempel, inte aktuella
-                                  rekommendationer. Kontrollera att de passar
-                                  ditt område.
-                                </p>
-                                <p>
-                                  {[p.low, p.mode, p.high].every(
-                                    (value, i) => value === examples[key][i],
-                                  )
-                                    ? "Fältets värden överensstämmer med Göteborgsexemplet."
-                                    : "Fältets värden skiljer sig från Göteborgsexemplet."}
-                                </p>
-                              </div>
-                            )}
-                            <label className="field">
-                              Källa
-                              <input
-                                value={p.source}
-                                onChange={(e) =>
-                                  onChange(key, {
-                                    ...p,
-                                    source: e.target.value,
-                                  })
-                                }
-                              />
-                            </label>
-                            <label className="field">
-                              Kommentar
-                              <input
-                                value={p.note}
-                                onChange={(e) =>
-                                  onChange(key, { ...p, note: e.target.value })
-                                }
-                              />
-                            </label>
-                          </details>
-                        </div>
-                      </FieldValidation>
-                    );
+  return <>{[...new Set(fields.map(x => x[3]))].filter(g => !activeGroup || g === activeGroup).map(group => (
+    <section className="card" key={group}>
+      <div className="section-title"><h2>{group === "Volymer" ? "Årlig tillskottsvattenvolym" : group}</h2>
+        {onGroupToggle && ["Rening", "Pumpning", "Källaröversvämningar", "Bräddning"].includes(group) &&
+          <label className="exclude-choice"><input type="checkbox" aria-label={group + ": Inte aktuellt"}
+            checked={excludedGroups.includes(group)} onChange={e => onGroupToggle(group, e.target.checked)} />Inte aktuellt</label>}
+      </div>
+      {!(onGroupToggle && excludedGroups.includes(group)) && <>
+        {groupContent?.(group)}
+        <details className="field-info"><summary><span className="info-icon" aria-hidden="true">i</span> Om osäkerhet</summary>
+          <p>Min och max beskriver osäkerheten i uppgiften. Mest troligt är det troligaste utfallet, inte medelvärdet. Ange bara mest troligt för ett fast värde; annars behövs både min och max. Osäkra manuella värden använder beta-PERT. För kopplade ARV-värden visas P05, P50 och P95, och stödets gammafördelning används direkt.</p>
+        </details>
+        {fields.filter(x => x[3] === group).map(([key, label, unit]) => {
+          const value = values[key];
+          const fieldSupport = support?.(key);
+          const uncertain = value.low != null || value.high != null || !!expanded[key];
+          const arv = value.derived?.kind === "arv";
+          const collapsed = ["damage_small", "damage_large", "social_small", "social_large", "overflow_internal", "overflow_external"].includes(key);
+          const infoOnly = ["treatment_co2", "arv_ground"].includes(key);
+          const baseKey = ({volume_reduction: "volume", flood_reduction: "floods", overflow_reduction: "overflow"} as Record<string, string>)[key];
+          const current = baseKey ? baseline?.[baseKey] : undefined;
+          const inherited = (key === "flood_reduction" && excludedGroups.includes("Källaröversvämningar")) || (key === "overflow_reduction" && excludedGroups.includes("Bräddning"));
+          const canExclude = !!errorScope && ["other", "construction_co2", "traffic", "renewal", "other_cost", "other_benefit", "flood_reduction", "overflow_reduction"].includes(key);
+          const excluded = inherited || (value.excluded === true && key !== "investment");
+          const choice = canExclude && <label className="exclude-choice"><input type="checkbox" aria-label={label + ": Inte aktuellt"}
+            checked={excluded} disabled={inherited} onChange={e => onChange(key, {...value, excluded: e.target.checked})} />{inherited ? "Inte aktuellt i nuläget" : "Inte aktuellt"}</label>;
+          if (excluded) return <div className="excluded-row" key={key}><strong>{label}</strong>{choice}</div>;
+          const provenance = <>
+            {uncertain && <p>För ett fast värde: töm både min och max. Uppgifterna tas aldrig bort när du byter vy.</p>}
+            {value.source && key !== "overflow" && <p className="source-label">Källa: {value.source}</p>}
+            {examples[key] && [value.low,value.mode,value.high].every((v,i) => v === examples[key][i]) && <p className="source-label">Startvärde från Göteborgsexemplet · kontrollera att det passar området.</p>}
+            {help[key] && <p>{help[key][0]}</p>}
+          </>;
+          return <FieldValidation key={key} path={errorScope ? errorScope + "." + key : undefined}>
+            {key === "arv_ground" && <p className="notice">Marginalvärdena ska inte användas vid stora flödesförändringar, exempelvis när allt tillskottsvatten tas bort. ARV-metoden är ännu inte slutligt granskad.</p>}
+            <ParameterPanel label={label} collapsed={collapsed}>
+              {fieldSupport && <div className="supported-heading"><strong>{label}</strong>{fieldSupport}</div>}
+              <div className={current ? "effect-with-bar" : ""}>
+                <div className={"parameter-row " + (uncertain ? "with-interval" : "fixed-value")}>
+                  <div>{!fieldSupport && !collapsed && <strong>{label}</strong>}<small>{unit}</small>{choice}</div>
+                  {(uncertain ? ["low", "mode", "high"] as const : ["mode"] as const).map(k => {
+                    const caption = arv ? {low:"P05",mode:"P50",high:"P95"}[k] : {low:"Min",mode:"Mest troligt",high:"Max"}[k];
+                    return <NumberField key={k} grouped={unit.includes("kr")} label={`${label}, ${caption.toLowerCase()}`}
+                      shortLabel={caption} value={value[k]} required={requiredFields && (k === "mode" || value.low != null || value.high != null)}
+                      decimals={key === "traffic" ? 0 : key.startsWith("arv_") ? 1 : undefined}
+                      onChange={v => onChange(key, {...value, [k]:v, excluded:false, derived:undefined,
+                        source:value.source.startsWith("Beräkningshjälp:") ? "Eget värde" : value.source,
+                        note:value.source.startsWith("Beräkningshjälp:") ? "Manuellt ändrat; tidigare stödberäkning finns kvar som underlag." : value.note})} />;
                   })}
-              </>
-            )}
-          </section>
-        ))}
-    </>
-  );
+                </div>
+                {current && <ReductionBar label={label} unit={unit} value={value} baseline={current} onChange={v => onChange(key,v)} />}
+              </div>
+              <label className="check uncertainty-choice"><input type="checkbox" checked={uncertain} disabled={value.low != null || value.high != null}
+                onChange={e => setExpanded({...expanded,[key]:e.target.checked})} />Ange ett osäkerhetsintervall</label>
+              {!infoOnly && provenance}
+              {current && <p className="baseline-reference">Nuläge: {current.mode == null ? "uppgift saknas" : `${fmt(current.mode,3)} ${unit} (mest troligt)`}{current.low != null && ` · Min ${fmt(current.low,3)} ${unit}`}. Minskningen får inte överstiga nuläget.</p>}
+              {value.derived && <p className="source-label">Kopplat till beräkningsstöd. {arv ? "P05–P95 är percentiler; hela fördelningen följer med till resultatet." : "Osäkerheten följer med till resultatet."} Manuell ändring bryter kopplingen.</p>}
+              <details className="field-info"><summary aria-label={"Information om " + label}><span className="info-icon" aria-hidden="true">i</span> Information</summary>
+                {infoOnly && provenance}
+                {help[key] && <p>{help[key][1]}</p>}
+                {unit.startsWith("kr") && <p>Ange faktisk resursåtgång utan moms, avskrivningar och låneränta. Använd samma prisnivå för alla belopp och undvik dubbelräkning.</p>}
+                {examples[key] && <div className="example-info"><h4>Startvärde från Göteborgsexemplet</h4>
+                  <p>Min: {examples[key][0] == null ? "–" : fmt(examples[key][0]!,5)} · Mest troligt: {fmt(examples[key][1],5)} · Max: {examples[key][2] == null ? "–" : fmt(examples[key][2]!,5)} {unit}.</p>
+                  <p>Källa: TSV KNA.xlsb, blad Nuläge, exempelkolumner G–I, rad {fields.find(f=>f[0]===key)?.[4]}. Kontrollera att underlaget passar området.</p>
+                </div>}
+                {key !== "overflow" && <>
+                  <label className="field">Källa<input value={value.source} onChange={e=>onChange(key,{...value,source:e.target.value})} /></label>
+                  <label className="field">Kommentar<input value={value.note} onChange={e=>onChange(key,{...value,note:e.target.value})} /></label>
+                </>}
+              </details>
+            </ParameterPanel>
+          </FieldValidation>;
+        })}
+      </>}
+    </section>
+  ))}</>;
 }
 const helperDefinitions: Record<
   string,
@@ -637,7 +424,7 @@ function Helpers({
     const initial = structuredClone(
       previous?.values ||
         (kind === "flood"
-          ? { times: [1, 2, 5, 10, 20, 100], counts: [0, 0, 0, 0, 0, 0] }
+          ? { times: [null, null, null, null], counts: [null, null, null, null] }
           : Object.fromEntries(
               helperDefinitions[kind].fields.map((x) => [x[0], x[3]]),
             )),
@@ -677,6 +464,10 @@ function Helpers({
         };
     }
     if (["climate", "traffic"].includes(kind)) {
+      if (!previous) {
+        initial.trench_length = null;
+        initial.trenchless_length = null;
+      }
       const shared = [...project.helpers]
         .reverse()
         .find(
@@ -690,7 +481,7 @@ function Helpers({
       );
       if (hasUncertainty)
         for (const k of Object.keys(initial))
-          if (typeof initial[k] === "number")
+          if (typeof initial[k] === "number" || initial[k] === null)
             initial[k] = {
               low: null,
               mode: initial[k],
@@ -699,6 +490,11 @@ function Helpers({
               note: "",
             };
     }
+    if (kind === "flood") {
+      // Keep old saved curves intact until the user explicitly chooses a new four-row input.
+      while (initial.times.length < 4) { initial.times.push(null); initial.counts.push(null); }
+    }
+    if (kind === "arv" && !previous) initial.next_year = Math.min(project.analysis.start + 2, project.analysis.end);
     setValues(structuredClone(initial));
     setResult(null);
     setUncertain(
@@ -734,15 +530,12 @@ function Helpers({
         )}
         {kind === "arv" && (
           <p className="notice">
-            Stödet fyller i tre marginalvärden samtidigt. P50 överförs som fasta
-            värden; osäkerheten förs inte vidare. Metoden behöver slutgranskas.
+            Stödet fyller i tre marginalvärden med P05, P50 och P95. Gammafördelningens osäkerhet följer med till huvudberäkningen. Metoden behöver slutgranskas.
           </p>
         )}
         {kind === "flood" && (
           <p>
-            Ange antal översvämmade källare vid varje återkomsttid. Stödet
-            beräknar ett förväntat antal per år från riskkurvan. Modellen antar
-            konstant antal bortom 100-årshändelsen.
+            Ange återkomsttid och antal översvämmade källare för minst två och högst fyra regn. Lämna övriga rader tomma. Noll betyder att inga källare översvämmas. Bortom den största angivna återkomsttiden antas samma skadeantal.
           </p>
         )}
         {kind === "climate" && (
@@ -908,7 +701,7 @@ function Helpers({
               30–70 procent används närmaste scenario.
             </p>
             <p>
-              Andel tillskottsvatten 50 % och nyinvesteringsår 2032 är
+              Andel tillskottsvatten 50 % och ett föreslaget nyinvesteringsår två år efter analysstart är
               programmets redigerbara startantaganden, inte förifyllda
               projektspecifika värden från grundfilen. Ange egna uppgifter.
               Stödet beräknar marginalnyttor, inte hela reningsverkets
@@ -926,11 +719,7 @@ function Helpers({
               Information om återkomsttider och skadeantal
             </summary>
             <p>
-              Återkomsttiderna 1, 2, 5, 10, 20 och 100 år kommer från
-              Beräkningshjälp!C28:C33. Grundfilen innehåller inga exempel på
-              antal översvämmade källare i D28:D33. Programmets nollor är
-              startplatshållare och ska ersättas med områdets modellerade eller
-              bedömda skadeantal. De är inte statistik från Göteborg.
+              Välj de återkomsttider som du har modellerat eller bedömt. Minst två kompletta rader behövs. Raderna sorteras efter återkomsttid inför beräkning. Samma återkomsttid får inte upprepas och skadeantal får inte minska när återkomsttiden ökar.
             </p>
             <p>
               Stödet beräknar ett förväntat årsantal från riskkurvan. Sällsynta
@@ -996,25 +785,17 @@ function Helpers({
             onChange={(key, p) => update(key, p)}
           />
         )}{" "}
-        {kind === "flood" && (
-          <div className="grid">
-            {(values.times || []).map((t: number, i: number) => (
-              <NumberField
-                key={t}
-                label={`Antal översvämningar vid ${t}-årsregn`}
-                value={values.counts[i]}
-                onChange={(v) =>
-                  update(
-                    "counts",
-                    values.counts.map((x: number, j: number) =>
-                      j === i ? v : x,
-                    ),
-                  )
-                }
-              />
-            ))}
-          </div>
-        )}
+        {kind === "flood" && <div className="flood-input">
+          {values.times?.length > 4 && <p className="notice">Det sparade underlaget har fler än fyra rader och bevaras oförändrat.
+            <button onClick={()=>{setValues({times:[null,null,null,null],counts:[null,null,null,null]});setResult(null);}}>Skapa ett nytt underlag med fyra rader</button></p>}
+          {(values.times || []).map((t: number | null, i: number) => <div className="flood-input-row" key={i}>
+            <span className="flood-row-number">{i + 1}</span>
+            <NumberField label={`Återkomsttid, rad ${i+1}`} unit="år" value={t}
+              required={values.counts[i] != null || (i < 2 && values.times.filter((t:number|null,j:number)=>t != null && values.counts[j] != null).length < 2)} onChange={v=>update("times",values.times.map((x: number|null,j:number)=>i===j?v:x))} />
+            <NumberField label={`Antal översvämmade källare, rad ${i+1}`} unit="st" value={values.counts[i]}
+              required={t != null || (i < 2 && values.times.filter((t:number|null,j:number)=>t != null && values.counts[j] != null).length < 2)} onChange={v=>update("counts",values.counts.map((x:number|null,j:number)=>i===j?v:x))} />
+          </div>)}
+        </div>}
         <button
           className="primary"
           onClick={async () => {
@@ -1068,9 +849,9 @@ function Helpers({
                         }[k as string]
                       }
                     </td>
-                    <td>{fmt(s.p05, 3)}</td>
-                    <td>{fmt(s.p50, 3)}</td>
-                    <td>{fmt(s.p95, 3)}</td>
+                    <td>{fmt(s.p05, 1)}</td>
+                    <td>{fmt(s.p50, 1)}</td>
+                    <td>{fmt(s.p95, 1)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1109,7 +890,7 @@ function Helpers({
           >
             Använd{" "}
             {kind === "arv"
-              ? "P50 som fasta värden i nuläget"
+              ? "värden och osäkerhet i nuläget"
               : ["flood"].includes(kind)
                 ? "i nuläget"
                 : "i åtgärden"}
@@ -1368,9 +1149,10 @@ function Results({
             {run.input.analysis.end} · {run.input.analysis.rate} % ränta
           </p>
         </div>
-        <button className="no-print" onClick={() => window.print()}>
-          Skriv ut / spara PDF
-        </button>
+        <div className="export-actions no-print">
+          <a className="button primary" href={`/api/runs/${run.id}/export/pdf`} download>Exportera PDF-rapport</a>
+          <a className="button" href={`/api/runs/${run.id}/export/xlsx`} download>Exportera till Excel</a>
+        </div>
       </header>
       {excluded.length > 0 && (
         <section className="card">
@@ -1516,6 +1298,7 @@ function Results({
         <section className="card">
           <h2>Årliga kostnader efter åtgärd</h2>
           <p>Odiskonterade kr/år. Varje cell visar P05 / P50 / P95.</p>
+          {run.input.analysis.carbon_asek && <p>Postsammanställningarna använder koldioxidvärdet för referensåret {r.annual_reference_year || run.input.analysis.start}. Årsvis förlopp och nuvärden använder respektive utsläppsårs värde.</p>}
           <div className="table-scroll">
             <table>
               <thead>
@@ -1554,7 +1337,7 @@ function Results({
             {[
               ["annual_benefits", "Årliga nyttor efter åtgärd (kr/år)"],
               ["annual_costs", "Tillkommande årliga kostnader (kr/år)"],
-              ["construction", "Byggnation, totalt före diskontering (kr)"],
+              ["construction", run.input.analysis.carbon_asek ? "Byggnation i referensårets koldioxidvärde (kr)" : "Byggnation, totalt före diskontering (kr)"],
             ].map(([key, label]) => (
               <details key={key}>
                 <summary>{label}</summary>
@@ -1638,7 +1421,7 @@ function InputReport({
       </p>
       <p>
         Andel mindre byggnader: {project.small_share} %. Koldioxidvärdering:{" "}
-        {project.analysis.carbon} kr/kg CO₂e.
+        {project.analysis.carbon_asek ? "ASEK 8.1, årsspecifik i 2019 års penningvärde" : `${project.analysis.carbon} kr/kg CO₂e (manuellt)`}.
       </p>
       {[
         { name: "Nuläge", params: project.baseline },
@@ -1734,14 +1517,17 @@ function GroupNav({
   return (
     <nav className="group-nav" aria-label="Delar i aktuellt steg">
       <p className="eyebrow">EN DEL I TAGET</p>
-      {groups.map((group) => (
+      {[...groups].sort((a,b) => {
+        const rank = (g:string) => g === "Övrigt" ? 3 : /saknas|Kontrollera|Komplettera/.test(status(g)) ? 0 : status(g) === "Inte aktuellt" ? 2 : 1;
+        return rank(a)-rank(b);
+      }).map((group) => (
         <button
           key={group}
           aria-current={active === group ? "step" : undefined}
-          className={active === group ? "selected" : ""}
+          className={(active === group ? "selected " : "") + (/saknas|Kontrollera|Komplettera/.test(status(group)) ? "needs-data" : "completed-data")}
           onClick={() => onChange(group)}
         >
-          {group}
+          {group === "Volymer" ? "Volym" : group}
           <small>{status(group)}</small>
         </button>
       ))}
@@ -1826,6 +1612,7 @@ function App() {
       document.querySelectorAll<HTMLElement>("[data-field-path]"),
     ).find((el) => el.dataset.fieldPath === focusPath);
     if (container) {
+      container.querySelectorAll<HTMLDetailsElement>("details.folded-parameter").forEach(details => { details.open = true; });
       container.scrollIntoView({ block: "center" });
       container.querySelector<HTMLElement>("input,select,button")?.focus();
       setFocusPath("");
@@ -1855,7 +1642,7 @@ function App() {
   };
   // These comparisons are recalculated as either the baseline or effect changes.
   const fieldIssues = [
-    ...serverIssues.filter(
+    ...(completion?.snapshot === snapshot ? completion.fields : []),    ...serverIssues.filter(
       (issue) => !issue.message.includes("maximal minskning för"),
     ),
     ...effectIssues(project),
@@ -1889,12 +1676,32 @@ function App() {
         Number.isFinite(slow)
           ? Math.round((100 - ground - slow) * 1e10) / 1e10
           : null;
-      if (a.shares[2] === fast) return a;
+      if (a.shares[2] === fast && !a.params.investment.excluded) return a;
       changed = true;
-      return { ...a, shares: [ground, slow, fast as number] };
+      return { ...a, shares: [ground, slow, fast as number],
+        params: {...a.params, investment: {...a.params.investment, excluded:false}} };
     });
     if (changed) setProject({ ...project, alternatives });
   }, [project]);
+  const arvSettings = JSON.stringify(project ? {start:project.analysis.start,end:project.analysis.end,rate:project.analysis.rate} : null);
+  useEffect(() => {
+    if (!project || !Number.isInteger(project.analysis.start) || !Number.isInteger(project.analysis.end) || project.analysis.end <= project.analysis.start || project.analysis.end-project.analysis.start > 100 || project.analysis.rate == null || project.analysis.rate < 0 || project.analysis.rate > 100) return;
+    const linked = Object.values(project.baseline).find(v=>v.derived?.kind === "arv")?.derived;
+    if (!linked || JSON.stringify(linked.settings) === arvSettings) return;
+    const values = {...linked.values};
+    if (values.next_year < project.analysis.start || values.next_year > project.analysis.end) values.next_year = Math.min(project.analysis.start+2,project.analysis.end);
+    let cancelled=false;
+    api("/helpers/arv","POST",{values,settings:project.analysis}).then(result=>{
+      if (cancelled) return;
+      setProject(current=> {
+        if (!current) return current;
+        const baseline = {...current.baseline};
+        for (const [key,value] of Object.entries(result.apply)) if (baseline[key].derived?.kind === "arv") baseline[key]={...(value as P),source:"Beräkningshjälp: Investering reningsverk",note:result.note};
+        return {...current,baseline,helpers:[...current.helpers,{kind:"arv",target:"baseline",values,result}]};
+      });
+    }).catch(error=>{if(!cancelled)setMessage(String(error));});
+    return ()=>{cancelled=true;};
+  }, [arvSettings, saved?.id]);
   const dirty =
     !!project && JSON.stringify(project) !== JSON.stringify(saved?.data);
   const stepComplete = (key: string) => {
@@ -2082,7 +1889,8 @@ function App() {
   ];
   const alternativeGroups = [
     "Om åtgärden",
-    ...new Set<string>((catalog?.alternative || []).map((f: Field) => f[3])),
+    ...new Set<string>((catalog?.alternative || []).map((f: Field) => f[3]).filter((g:string)=>g!=="Övrigt")),
+    "Övrigt",
   ];
   const groupStatus = (group: string, alternative = false) => {
     if (!project) return "";
@@ -2096,7 +1904,7 @@ function App() {
     const members = fields.filter((f) => f[3] === group);
     const prefix = alternative ? `alternatives.${altIndex}.` : "baseline.";
     if (
-      fieldIssues.some(
+      [...fieldIssues, ...(completion?.snapshot === snapshot ? completion.fields : [])].some(
         (issue) =>
           issue.path.startsWith(prefix) &&
           (members.some((f) => issue.path.endsWith("." + f[0])) ||
@@ -2107,7 +1915,11 @@ function App() {
         fieldIssues.some((i) => i.path === "small_share"))
     )
       return "Kontrollera";
-    if (!members.length) return "Namn, år och andelar";
+    if (alternative && !project.alternatives[altIndex]?.active) return "Inte aktuellt";
+    if (!members.length) {
+      const a = project.alternatives[altIndex];
+      return !a?.name?.trim() || a.start == null || a.end == null || a.shares.some(v=>v==null) ? "Komplettera" : "Klart";
+    }
     const included = members.filter(
       ([key]) =>
         !params?.[key]?.excluded &&
@@ -2125,7 +1937,24 @@ function App() {
     ).length;
     return missing
       ? `${missing} uppgifter saknas`
-      : "Ifyllt · granska underlaget";
+      : "Klart";
+  };
+  const inputNavigation = () => {
+    if (!project) return null;
+    const issues = completion?.snapshot === snapshot ? completion.fields : fieldIssues;
+    const entries: {label:string;path:string;status:string}[] = [];
+    const entry = (label:string,path:string, paths:string[], excluded=false) => {
+      const found = issues.filter(i=>paths.some(p=>i.path===p || i.path.startsWith(p+".")));
+      entries.push({label,path:found[0]?.path || path,status:excluded ? "Inte aktuellt" : found.length ? `${new Set(found.map(i=>i.path)).size} uppgifter saknas / kontrollera` : "Klart"});
+    };
+    entry("Projekt", "name", ["name","analysis"]);
+    baselineGroups.forEach(g=> {
+      const fields:Field[]=catalog.baseline.filter((f:Field)=>f[3]===g);
+      entry("Nuläge · " + (g==="Volymer"?"Volym":g),"baseline."+fields[0][0],fields.map(f=>"baseline."+f[0]).concat(g==="Källaröversvämningar"?["small_share"]:[]),project.excluded_groups?.includes(g) || fields.every(f=>project.baseline[f[0]].excluded));
+    });
+    project.alternatives.forEach((a,i)=>entry(`Åtgärd ${i+1} · ${a.name}`,`alternatives.${i}.name`,[`alternatives.${i}`],!a.active));
+    return <GroupNav groups={entries.map(e=>e.label)} active="" status={g=>entries.find(e=>e.label===g)!.status}
+      onChange={g=>goToIssue(entries.find(e=>e.label===g)!.path)} />;
   };
   const move = (direction: number) => {
     const groups =
@@ -2300,7 +2129,7 @@ function App() {
             Mina projekt
           </button>
           <strong className="toolbar-title">
-            Tillskottsvattenvärdering <small>0.2</small>
+            Tillskottsvattenvärdering <small>0.3</small>
           </strong>
           <span className={"status " + (dirty ? "unsaved" : "")}>
             {busy
@@ -2430,17 +2259,11 @@ function App() {
                           Projektnamn
                           <input
                             value={project.name}
+                            aria-required="true" className={!project.name.trim() ? "missing-input" : ""}
                             onChange={(e) => patch({ name: e.target.value })}
                           />
                         </label>
                       </FieldValidation>
-                      <label className="field">
-                        Utredningsområde
-                        <input
-                          value={project.area}
-                          onChange={(e) => patch({ area: e.target.value })}
-                        />
-                      </label>
                       <label className="field">
                         Beskrivning och anteckningar
                         <textarea
@@ -2492,11 +2315,6 @@ function App() {
                     </section>
                     <section className="card">
                       <h2>Analysens förutsättningar</h2>
-                      <p>
-                        Min och max beskriver osäkerhet. Mest troligt är det
-                        troligaste utfallet, inte medelvärdet. Lämna min och max
-                        tomma för ett fast värde.
-                      </p>
 
                       <div className="grid">
                         {(
@@ -2504,7 +2322,7 @@ function App() {
                             ["start", "Startår", "år"],
                             ["end", "Slutår", "år"],
                             ["rate", "Diskonteringsränta", "%"],
-                            ["carbon", "Koldioxidvärdering", "kr/kg CO₂e"],
+
                           ] as const
                         ).map(([k, l, u]) => (
                           <NumberField
@@ -2522,10 +2340,14 @@ function App() {
                           />
                         ))}
                       </div>
-                      <p className="muted">
-                        Koldioxidvärderingen börjar på 1 kr/kg CO₂e i nya
-                        projekt och kan ändras.
-                      </p>
+                      <div className="carbon-setting">
+                        <label className="check"><input type="checkbox" checked={project.analysis.carbon_asek ?? false}
+                          onChange={e=>patch({analysis:{...project.analysis,carbon_asek:e.target.checked}})} />Använd Trafikverkets ASEK 8.1</label>
+                        {project.analysis.carbon_asek ? <p className="asek-value"><strong>{fmt(catalog.asek.values[String(Math.min(2105,Math.max(2019,project.analysis.start)))],2)} kr/kg CO₂e</strong> vid startåret. Värdet följer sedan utsläppsåret.</p> :
+                          <NumberField label="Koldioxidvärdering" unit="kr/kg CO₂e" value={project.analysis.carbon} errorPath="analysis.carbon"
+                            onChange={v=>patch({analysis:{...project.analysis,carbon:v}})} />}
+                        <FieldInfo label="Koldioxidvärdering" helpKey="carbon" />
+                      </div>
                       <details
                         className="calculation-settings"
                         open={
@@ -2584,11 +2406,6 @@ function App() {
                           </FieldValidation>
                         </div>
                       </details>
-                      <p className="muted">
-                        Startåret är år 0. Årliga effekter räknas till och med
-                        slutåret. Ett sparat slumpfrö gör resultaten
-                        reproducerbara.
-                      </p>
                     </section>
                     <section className="card">
                       <h2>Så används modellen</h2>
@@ -2600,8 +2417,7 @@ function App() {
                       <p>
                         Börja med tillgängliga uppgifter och förbättra
                         underlaget stegvis. Prioritera poster som är osäkra
-                        eller har stor påverkan på resultatet. Välj Inte
-                        aktuellt för sådant som inte ingår; tomma fält betyder
+                        eller har stor påverkan på resultatet. Välj ”inte aktuellt”; tomma fält betyder
                         att uppgifter saknas. Arbetet kan sparas även när det är
                         ofullständigt.
                       </p>
@@ -2636,14 +2452,6 @@ function App() {
                             group === "Källaröversvämningar" ? (
                               <div className="flood-shares">
                                 <h3>Fördelning av översvämmade byggnader</h3>
-                                <p>
-                                  Andelen avser mindre byggnader, exempelvis
-                                  småhus. Startvärdet 100 % är ett redigerbart
-                                  antagande i programmet, inte ett
-                                  Göteborgsexempel. Anpassa fördelningen till
-                                  området. Resterande andel räknas som större
-                                  byggnader.
-                                </p>
                                 <div className="grid">
                                   {" "}
                                   <NumberField
@@ -2765,6 +2573,7 @@ function App() {
                                 Namn på åtgärden
                                 <input
                                   value={alt.name}
+                                  aria-required={alt.active} className={alt.active && !alt.name.trim() ? "missing-input" : ""}
                                   onChange={(e) =>
                                     updateAlt(altIndex, {
                                       name: e.target.value,
@@ -2780,6 +2589,7 @@ function App() {
                                 }
                                 helpKey="build_start"
                                 label="Byggstart"
+                                required={alt.active}
                                 value={alt.start}
                                 onChange={(v) =>
                                   updateAlt(altIndex, { start: v as number })
@@ -2789,16 +2599,13 @@ function App() {
                                 errorPath={"alternatives." + altIndex + ".end"}
                                 helpKey="build_end"
                                 label="Färdigställande"
+                                required={alt.active}
                                 value={alt.end}
                                 onChange={(v) =>
                                   updateAlt(altIndex, { end: v as number })
                                 }
                               />
                             </div>
-                            <p>
-                              Byggkostnader fördelas jämnt från och med
-                              byggstart till och med färdigställande.
-                            </p>
                             <h3>Fördelning av borttaget tillskottsvatten</h3>
                             <p>
                               Andelarna gäller den volym som åtgärden tar bort,
@@ -2814,7 +2621,7 @@ function App() {
                               data-field-path={
                                 "alternatives." + altIndex + ".shares"
                               }
-                              aria-describedby="share-total"
+                              aria-describedby={sharesInvalid ? "share-total" : undefined}
                               title={sharesInvalid ? shareError : undefined}
                             >
                               {[
@@ -2825,6 +2632,7 @@ function App() {
                                 <NumberField
                                   key={alt.id + i}
                                   label={label}
+                                  required={alt.active}
                                   unit="%"
                                   value={alt.shares[i]}
                                   readOnly={i === 2}
@@ -2847,23 +2655,7 @@ function App() {
                                 />
                               ))}
                             </div>
-                            <p className="muted">
-                              Snabb regnpåverkan beräknas automatiskt: 100 %
-                              minus grundvattenpåverkan och trög regnpåverkan.
-                            </p>
-                            <p
-                              id="share-total"
-                              className={
-                                sharesInvalid ? "field-error" : undefined
-                              }
-                              role="status"
-                            >
-                              {shareComplete &&
-                              alt.shares[0] + alt.shares[1] > 100
-                                ? `Grundvattenpåverkan + trög regnpåverkan: ${fmt(alt.shares[0] + alt.shares[1], 2)} % (högst 100 %).`
-                                : `Summa: ${shareSum === null ? "–" : fmt(shareSum, 2)} % (ska vara 100 %).`}
-                              {sharesInvalid && <> {shareError}</>}
-                            </p>
+                            {sharesInvalid && <p id="share-total" className="field-error" role="status">{shareError}</p>}
                           </section>
                         )}
                         {alternativeGroup !== "Om åtgärden" && (
@@ -2888,6 +2680,7 @@ function App() {
                               ) : null;
                             }}
                             excludedGroups={project.excluded_groups || []}
+                            requiredFields={alt.active}
                             errorScope={"alternatives." + altIndex + ".params"}
                             fields={catalog?.alternative || []}
                             values={alt.params}
@@ -2903,7 +2696,7 @@ function App() {
                   </>
                 )}
                 {tab === "review" && (
-                  <>
+                  <div className="guide-layout">{inputNavigation()}<div className="guide-form">
                     <header className="intro">
                       <p className="eyebrow">STEG 4 · GRANSKA</p>
                       <h1>Är underlaget redo att beräknas?</h1>
@@ -3013,10 +2806,10 @@ function App() {
                       återstår. Granskningen här kontrollerar indata, inte
                       modellens verksamhetsmässiga giltighet.
                     </p>
-                  </>
+                  </div></div>
                 )}
                 {tab === "results" && (
-                  <>
+                  <div className="guide-layout">{inputNavigation()}<div className="guide-form">
                     {runs.length > 0 && (
                       <label className="field no-print">
                         Sparad körning
@@ -3059,7 +2852,7 @@ function App() {
                           Avbruten körning: {x.error}
                         </p>
                       ))}
-                  </>
+                  </div></div>
                 )}
                 <nav
                   className="workflow-footer no-print"

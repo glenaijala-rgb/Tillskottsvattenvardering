@@ -16,7 +16,7 @@ Exemplet är testdata. Det är inte en värdering av ett verkligt område.
 
 En diskret bock i stegfliken betyder att uppgifterna klarar programmets inmatningskontroller. Bocken uppdateras när du ändrar underlaget; den är inte ett godkännande av källor eller antaganden. Granska får en bock efter en felfri granskning och Resultat när den valda beräkningen motsvarar dina aktuella indata.
 
-1. Välj **Mina projekt → Nytt projekt**. Ange namn, område och analysförutsättningar i steg **Projekt**.
+1. Välj **Mina projekt → Nytt projekt**. Ange namn och analysförutsättningar i steg **Projekt**.
 2. Fyll i **Nuläge**, en grupp i taget. Använd delmenyn eller **Nästa**. Välj **Inte aktuellt** vid områdesrubriken eller posten om den inte ingår. Tomma aktiva fält betyder att en uppgift saknas.
 3. Ett fast värde anges bara i **Mest troligt**. Välj **Ange ett osäkerhetsintervall** för att visa **Min** och **Max**. Befintliga gränser visas automatiskt. För att återgå till ett fast värde behöver du själv tömma både min och max; att byta vy raderar inget.
 4. Fyll i **Åtgärder**. Aktivera de alternativ du vill jämföra.
@@ -30,7 +30,7 @@ Ett positivt **nettonuvärde** betyder att beräknade nyttor är större än kos
 
 Byggkostnader fördelas över båda de angivna byggåren och alla år däremellan. Löpande nyttor börjar året efter färdigställandet. Belopp är utan moms, inflation och låneränta.
 
-Varje beräkning sparas. Du kan välja en äldre körning högst upp på resultatsidan. Ändrade indata räknar inte automatiskt om gamla resultat. När du väljer **Skriv ut / spara PDF** skrivs den valda körningens resultat och indata ut.
+Varje beräkning sparas. Du kan välja en äldre körning högst upp på resultatsidan. Ändrade indata räknar inte automatiskt om gamla resultat. Välj **Exportera PDF-rapport** för en färdig rapport eller **Exportera till Excel** för alla sparade projektdata och resultat. Båda använder den valda körningens underlag. Senare ändringar i formuläret ändrar inte en äldre rapport. Excel-filen innehåller sparade värden; gör nya beräkningar i programmet.
 
 ## Behåll dina projekt
 
@@ -68,7 +68,7 @@ Resultatet redovisar bortvalen under **Ingår inte i värderingen**, även i uts
 
 ## Startvärden och information
 
-Nya projekt börjar med koldioxidvärderingen **1 kr/kg CO₂e**. Fält som har Göteborgsexempel i grundfilen fylls automatiskt med exemplets min-, trolig- och maxvärden. Startvärdena är redigerbara. Uppgifter utan exempel, exempelvis volym tillskottsvatten, behöver fortfarande fyllas i. Befintliga projekt och sparade resultat ändras inte.
+Nya projekt börjar nästa kalenderår, slutar 100 år senare och har **3,5 % diskonteringsränta**. **Använd Trafikverkets ASEK 8.1** är förvalt för koldioxidvärderingen och använder respektive utsläppsårs värde i 2019 års penningvärde. Ta bort krysset för att ange ett manuellt värde. Efter tabellens slutår 2105 behålls dess sista värde, 5,22 kr/kg, som programmets uttryckliga förlängningsantagande. Fält som har Göteborgsexempel i grundfilen fylls automatiskt med exemplets min-, trolig- och maxvärden. Startvärdena är redigerbara. Uppgifter utan exempel, exempelvis volym tillskottsvatten, behöver fortfarande fyllas i. Befintliga projekt och sparade resultat ändras inte.
 
 Öppna **ⓘ Information** vid ett fält för fördjupning, källa och kommentar. Där visas också Göteborgsexemplets ursprungliga värden med enhet och cellrad i grundfilen samt om dina värden avviker. Exemplen är historiska och behöver bedömas för ditt område. Knappen för att kopiera exempelvärden har tagits bort.
 
@@ -77,3 +77,16 @@ Nya projekt börjar med koldioxidvärderingen **1 kr/kg CO₂e**. Fält som har 
 ### Fördelning av borttaget tillskottsvatten
 
 Ange grundvattenpåverkan och trög regnpåverkan. Snabb regnpåverkan fylls automatiskt med resten upp till 100 %. De två inmatade andelarna får tillsammans vara högst 100 %. Vid fel blir andelsfälten och förklaringen röda; håll muspekaren över fälten för förklaringen. Markeringen försvinner när fördelningen är giltig.
+
+
+## Nytt i version 0.3
+
+Delar med saknade uppgifter lyfts fram i vänstermenyn. Färdiga och bortvalda delar är nedtonade men kan öppnas. **Övrigt** ligger sist under Åtgärder. Dess poster samt övriga kostnader i nuläget är normalt inte aktuella. Ta bort krysset om de ska ingå.
+
+Reningsverkets marginalvärden fylls automatiskt från stödet i nya projekt. **P05, P50 och P95** är percentiler i dess gammafördelning. Hela osäkerheten följer med till beräkningen. Dessa gränser har därför en annan betydelse än manuella min/max. Ändrar du analysår eller ränta uppdateras kopplade ARV-värden. Öppna beräkningsstödet om du vill ändra dess egna antaganden.
+
+Översvämningsstödet har **fyra rader**. Ange återkomsttid i år och antal översvämmade källare för **minst två regn**. Lämna övriga rader helt tomma. Noll betyder inga översvämningar. Skadeantal får inte minska när återkomsttiden ökar. Äldre sparade kurvor med fler punkter bevaras tills du själv väljer att börja med fyra nya rader.
+
+Fysiska skador, övriga konsekvenser och kostnader för bräddning är normalt hopfällda. Klicka på rubriken för att visa dem. Inga sparade värden tas bort när du fäller ihop eller byter vy.
+
+Under **Effekter** kan du skriva en minskning eller dra reglaget. Hela stapeln motsvarar nulägets mest troliga värde; den färgade delen visar minskningen. Procentsiffran uppdateras direkt. Eventuella osäkerhetsintervall kontrolleras fortfarande mot nuläget.

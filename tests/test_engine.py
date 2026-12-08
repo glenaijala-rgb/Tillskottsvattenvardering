@@ -267,11 +267,11 @@ def test_arv_interpolation_zero_rate_reinvestment():
         for s in [30, 40, 50, 60, 70]
     }
     for k in ["arv_ground", "arv_slow", "arv_fast"]:
-        assert results[40]["apply"][k] == pytest.approx(
-            (results[30]["apply"][k] + results[50]["apply"][k]) / 2
+        assert results[40]["apply"][k]["mode"] == pytest.approx(
+            (results[30]["apply"][k]["mode"] + results[50]["apply"][k]["mode"]) / 2
         )
-        assert results[60]["apply"][k] == pytest.approx(
-            (results[50]["apply"][k] + results[70]["apply"][k]) / 2
+        assert results[60]["apply"][k]["mode"] == pytest.approx(
+            (results[50]["apply"][k]["mode"] + results[70]["apply"][k]["mode"]) / 2
         )
     # Original + 2 building reinvestments + 4 installation reinvestments over 100 years.
     assert results[50]["annual_factor"] == pytest.approx(

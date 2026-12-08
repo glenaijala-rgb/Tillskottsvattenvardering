@@ -1,12 +1,6 @@
-import json
-from pathlib import Path
 import numpy as np
-from scipy.stats import gamma
-from .engine import InputError, finite, summary, annuity_factor, sample
-
-REFERENCE = json.loads(
-    Path(__file__).with_name("arv_reference.json").read_text(encoding="utf-8")
-)
+from .engine import InputError, finite, summary, sample
+from .carbon import carbon_value
 
 HELPER_KEYS = {
     "climate": [
@@ -70,6 +64,9 @@ def helper_formula(kind, v):
 def sample_derived(recipe, rng, n):
     kind = recipe.get("kind")
     values = recipe.get("values", {})
+    if kind == "arv":
+        from .arv import sample_arv
+        return sample_arv(recipe, rng, n)
     if kind not in HELPER_KEYS:
         raise InputError(["Ogiltig kopplad stödberäkning."])
     params = helper_parameters(kind, values)
@@ -107,7 +104,7 @@ def calculate_helper(kind, v, settings):
             "note": "De underliggande PERT-fördelningarna sparas och samplas direkt i huvudberäkningen. Resultatet görs inte om till en ny PERT-fördelning. Ändring av det överförda värdets min/trolig/max bryter kopplingen.",
         }
         if kind == "climate":
-            carbon = settings.get("carbon")
+            carbon = carbon_value(settings, settings.get("start", 2019))
             if not finite(carbon) or carbon < 0:
                 raise InputError(["Ange koldioxidvärdering i nuläget först."])
             result.update(emissions=parameter["mode"], cost=parameter["mode"] * carbon)
@@ -125,7 +122,7 @@ def calculate_helper(kind, v, settings):
         kg = number("trenchless_length") * number("trenchless_factor") + number(
             "trench_length"
         ) * number("trench_factor")
-        carbon = settings.get("carbon")
+        carbon = carbon_value(settings, settings.get("start", 2019))
         if not finite(carbon) or carbon < 0:
             raise InputError(["Ange koldioxidvärdering i nuläget först."])
         return {
@@ -160,6 +157,15 @@ def calculate_helper(kind, v, settings):
             raise InputError(
                 ["Återkomsttider och skadeantal måste ha samma antal punkter (2–100)."]
             )
+        pairs = [(t, c) for t, c in zip(times, counts) if t is not None or c is not None]
+        if len(pairs) < 2:
+            raise InputError(["Fyll i minst två kompletta rader med återkomsttid och antal översvämningar."])
+        if any(t is None or c is None for t, c in pairs):
+            raise InputError(["Fyll i båda fälten på varje använd rad, eller lämna hela raden tom."])
+        if not all(finite(t) and t > 0 and finite(c) and c >= 0 for t, c in pairs):
+            raise InputError(["Återkomsttid ska vara större än noll och antal översvämningar minst noll."])
+        pairs.sort(key=lambda pair: pair[0])
+        times, counts = map(list, zip(*pairs))
         if (
             not all(finite(t) and t > 0 for t in times)
             or not all(finite(c) and c >= 0 for c in counts)
@@ -177,87 +183,16 @@ def calculate_helper(kind, v, settings):
             "expected": expected,
             "unit": "st/år",
             "apply": {"floods": expected},
-            "note": "Styckvis integration som i grundfilen. Skadeantal antas konstant bortom längsta återkomsttiden.",
+            "note": f"Styckvis integration över årlig sannolikhet (1/återkomsttid). Bortom {times[-1]:g}-årsregnet antas samma antal översvämningar ({counts[-1]:g}); större regn kan därför underskattas. Före första punkten används grundfilens antagande.",
         }
     if kind == "arv":
-        share = number("share", 0, 100) / 100
-        next_year = number("next_year", 1900, 2300)
-        building = number("building_share", 0, 100) / 100
-        life_b = number("building_life", 1, 200)
-        life_i = number("installation_life", 1, 200)
-        rein_b = number("building_reinvestment", 0, 100) / 100
-        rein_i = number("installation_reinvestment", 0, 100) / 100
-        start, end, rate = (
-            settings.get("start"),
-            settings.get("end"),
-            settings.get("rate"),
-        )
-        if (
-            any(type(x) is not int for x in (start, end))
-            or not 1 <= end - start <= 100
-            or not finite(rate)
-            or not 0 <= rate <= 100
-        ):
-            raise InputError(["Ange giltig tidshorisont och ränta i nuläget."])
-        if not start <= next_year <= end or any(
-            int(x) != x for x in (next_year, life_b, life_i)
-        ):
-            raise InputError(
-                [
-                    "Investeringsåret måste ligga inom analysen. År och livslängder ska vara heltal."
-                ]
-            )
-        pv = 0
-        for year in range(start, end + 1):
-            age = year - next_year
-            amount = (
-                1
-                if age == 0
-                else (
-                    (building * rein_b if age > 0 and age % life_b == 0 else 0)
-                    + ((1 - building) * rein_i if age > 0 and age % life_i == 0 else 0)
-                )
-            )
-            pv += amount / (1 + rate / 100) ** (year - start)
-        annual_factor = pv * annuity_factor(rate / 100, end - start)
-        # Source Inv ARV B/C/D represents 50/30/70 percent. Gamma parameters from MC.
-        scenarios = {}
-        for col, shape, scale, offset in [
-            ("C", 5.06, 1 / 0.012, 275),
-            ("B", 5.11, 1 / 0.0112, 300),
-            ("D", 4.93, 1 / 0.00997, 320),
-        ]:
-            ref = REFERENCE[col]
-            density = np.array(ref["investmentShares"]) / ref["horizontalVolumes"] * 1e6
-            coeff = np.array([np.dot(c, density) / sum(c) for c in ref["components"]])
-            scenarios[col] = (
-                np.outer(
-                    gamma.ppf([0.05, 0.5, 0.95], shape, scale=scale) + offset, coeff
-                )
-                * annual_factor
-            )
-        if share <= 0.3:
-            values = scenarios["C"]
-        elif share >= 0.7:
-            values = scenarios["D"]
-        elif share <= 0.5:
-            values = scenarios["C"] + (share - 0.3) / 0.2 * (
-                scenarios["B"] - scenarios["C"]
-            )
-        else:
-            values = scenarios["B"] + (share - 0.5) / 0.2 * (
-                scenarios["D"] - scenarios["B"]
-            )
-        keys = ["sewage", "arv_ground", "arv_slow", "arv_fast"]
-        metrics = {
-            key: dict(zip(["p05", "p50", "p95"], map(float, values[:, i])))
-            for i, key in enumerate(keys)
-        }
+        from .arv import ARV_KEYS, arv_values, arv_parameter
+        values, annual_factor = arv_values(v, settings)
+        metrics = {key: dict(zip(["p05", "p50", "p95"], map(float, values[:, i])))
+                   for i, key in enumerate(ARV_KEYS)}
         return {
-            "metrics": metrics,
-            "unit": "kr/m³",
-            "annual_factor": annual_factor,
-            "apply": {k: metrics[k]["p50"] for k in keys[1:]},
-            "note": "ARV: rekonstruerad modell, ej slutverifierad mot Excel. Analytiska gamma-percentiler och interpolation vid 30/50/70 %. P50 överförs som fast marginalnytta; osäkerheten överförs inte. Under 30/över 70 % används ändpunkten. Avsedd för små marginalförändringar.",
+            "metrics": metrics, "unit": "kr/m³", "annual_factor": annual_factor,
+            "apply": {k: arv_parameter(v, settings, k) for k in ARV_KEYS[1:]},
+            "note": "ARV: rekonstruerad modell, ej slutverifierad mot Excel. P05/P50/P95 visar percentiler. Gammafördelningen följer med till huvudberäkningen; percentilerna är inte absoluta gränser. Under 30/över 70 % används ändpunkten. Avsedd för små marginalförändringar.",
         }
     raise InputError(["Okänd beräkningshjälp."])

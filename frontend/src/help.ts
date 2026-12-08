@@ -5,8 +5,8 @@ export const help: Record<string, [string, string]> = {
     "Avser tillskottsvatten, inte den sammanlagda mängden spillvatten och tillskottsvatten.",
   ],
   treatment: [
-    "Utgift för att rena en kubikmeter tillskottsvatten.",
-    "Bedöm utgiften för tillskottsvatten separat från spillvatten. Spillvattenrening kan ge intäkter från exempelvis biogas eller fjärrvärme, medan tillskottsvatten är mindre förorenat. Dessa skillnader kan påverka hur utgifterna fördelas. Gör en lokal bedömning och dokumentera vad den bygger på. Ange faktisk resursåtgång utan moms, avskrivningar och låneränta.",
+    "Här anger du avloppsreningsverkets kostnad för att rena tillskottsvatten, per kubikmeter.",
+    "Bedöm utgiften för tillskottsvatten separat från spillvatten. Spillvattenrening kan ge intäkter från exempelvis biogas eller fjärrvärme, medan tillskottsvatten är mindre förorenat. Dessa skillnader kan påverka hur utgifterna fördelas. Gör en lokal bedömning och dokumentera vad den bygger på.",
   ],
   treatment_co2: [
     "Utsläpp vid rening av en kubikmeter tillskottsvatten.",
@@ -14,15 +14,15 @@ export const help: Record<string, [string, string]> = {
   ],
   arv_ground: [
     "Marginalnytta av minskad grundvattenpåverkan för investering i reningsverk.",
-    "Ange den minskade investeringskostnaden per borttagen kubikmeter av denna flödeskomponent. Höga flöden kräver större dimensionering, så nyttan av att minska snabb regnpåverkan kan vara större än nyttan av att minska grundvattenpåverkan. Underlaget bygger på en workshop med experter på investeringar i reningsverk. Det gäller marginalförändringar: värdena ska inte användas när flödet förändras mycket, exempelvis när allt tillskottsvatten tas bort, och ska inte multipliceras med hela nulägets tillskottsvattenvolym. Stödet använder andel tillskottsvatten, år för nyinvestering, fördelning mellan bygg och installation, deras livslängder samt reinvesteringsandelar. Reinvesteringsandelen anger hur stor del av nyinvesteringen som återinvesteras efter respektive livslängd. Programmet överför P50 som fasta värden för de tre flödeskomponenterna; osäkerheten förs inte vidare. Den rekonstruerade ARV-metoden behöver slutgranskas.",
+    "Ange den minskade investeringskostnaden per borttagen kubikmeter av denna flödeskomponent. Höga flöden kräver större dimensionering, så nyttan av att minska snabb regnpåverkan kan vara större än nyttan av att minska grundvattenpåverkan. Underlaget bygger på en workshop med experter på investeringar i reningsverk. Det gäller marginalförändringar: värdena ska inte användas när flödet förändras mycket, exempelvis när allt tillskottsvatten tas bort, och ska inte multipliceras med hela nulägets tillskottsvattenvolym. Stödet använder andel tillskottsvatten, år för nyinvestering, fördelning mellan bygg och installation, deras livslängder samt reinvesteringsandelar. Reinvesteringsandelen anger hur stor del av nyinvesteringen som återinvesteras efter respektive livslängd. Programmet överför P05, P50 och P95 för de tre flödeskomponenterna. Hela gammafördelningen följer med till huvudberäkningen; percentilerna är inte absoluta min- och maxgränser. Den rekonstruerade ARV-metoden behöver slutgranskas.",
   ],
   arv_slow: [
     "Marginalnytta av minskad trög regnpåverkan för investering i reningsverk.",
-    "Ange den minskade investeringskostnaden per borttagen kubikmeter av denna flödeskomponent. Höga flöden kräver större dimensionering, så nyttan av att minska snabb regnpåverkan kan vara större än nyttan av att minska grundvattenpåverkan. Underlaget bygger på en workshop med experter på investeringar i reningsverk. Det gäller marginalförändringar: värdena ska inte användas när flödet förändras mycket, exempelvis när allt tillskottsvatten tas bort, och ska inte multipliceras med hela nulägets tillskottsvattenvolym. Stödet använder andel tillskottsvatten, år för nyinvestering, fördelning mellan bygg och installation, deras livslängder samt reinvesteringsandelar. Reinvesteringsandelen anger hur stor del av nyinvesteringen som återinvesteras efter respektive livslängd. Programmet överför P50 som fasta värden för de tre flödeskomponenterna; osäkerheten förs inte vidare. Den rekonstruerade ARV-metoden behöver slutgranskas.",
+    "Ange den minskade investeringskostnaden per borttagen kubikmeter av denna flödeskomponent. Höga flöden kräver större dimensionering, så nyttan av att minska snabb regnpåverkan kan vara större än nyttan av att minska grundvattenpåverkan. Underlaget bygger på en workshop med experter på investeringar i reningsverk. Det gäller marginalförändringar: värdena ska inte användas när flödet förändras mycket, exempelvis när allt tillskottsvatten tas bort, och ska inte multipliceras med hela nulägets tillskottsvattenvolym. Stödet använder andel tillskottsvatten, år för nyinvestering, fördelning mellan bygg och installation, deras livslängder samt reinvesteringsandelar. Reinvesteringsandelen anger hur stor del av nyinvesteringen som återinvesteras efter respektive livslängd. Programmet överför P05, P50 och P95 för de tre flödeskomponenterna. Hela gammafördelningen följer med till huvudberäkningen; percentilerna är inte absoluta min- och maxgränser. Den rekonstruerade ARV-metoden behöver slutgranskas.",
   ],
   arv_fast: [
     "Marginalnytta av minskad snabb regnpåverkan för investering i reningsverk.",
-    "Ange den minskade investeringskostnaden per borttagen kubikmeter av denna flödeskomponent. Höga flöden kräver större dimensionering, så nyttan av att minska snabb regnpåverkan kan vara större än nyttan av att minska grundvattenpåverkan. Underlaget bygger på en workshop med experter på investeringar i reningsverk. Det gäller marginalförändringar: värdena ska inte användas när flödet förändras mycket, exempelvis när allt tillskottsvatten tas bort, och ska inte multipliceras med hela nulägets tillskottsvattenvolym. Stödet använder andel tillskottsvatten, år för nyinvestering, fördelning mellan bygg och installation, deras livslängder samt reinvesteringsandelar. Reinvesteringsandelen anger hur stor del av nyinvesteringen som återinvesteras efter respektive livslängd. Programmet överför P50 som fasta värden för de tre flödeskomponenterna; osäkerheten förs inte vidare. Den rekonstruerade ARV-metoden behöver slutgranskas.",
+    "Ange den minskade investeringskostnaden per borttagen kubikmeter av denna flödeskomponent. Höga flöden kräver större dimensionering, så nyttan av att minska snabb regnpåverkan kan vara större än nyttan av att minska grundvattenpåverkan. Underlaget bygger på en workshop med experter på investeringar i reningsverk. Det gäller marginalförändringar: värdena ska inte användas när flödet förändras mycket, exempelvis när allt tillskottsvatten tas bort, och ska inte multipliceras med hela nulägets tillskottsvattenvolym. Stödet använder andel tillskottsvatten, år för nyinvestering, fördelning mellan bygg och installation, deras livslängder samt reinvesteringsandelar. Reinvesteringsandelen anger hur stor del av nyinvesteringen som återinvesteras efter respektive livslängd. Programmet överför P05, P50 och P95 för de tre flödeskomponenterna. Hela gammafördelningen följer med till huvudberäkningen; percentilerna är inte absoluta min- och maxgränser. Den rekonstruerade ARV-metoden behöver slutgranskas.",
   ],
   energy: [
     "Elenergi för att pumpa en kubikmeter tillskottsvatten på ledningsnätet.",
@@ -57,8 +57,8 @@ export const help: Record<string, [string, string]> = {
     "Avser fastighetsägarens olägenhet eller lidande vid en källaröversvämning, utöver kostnaden för de fysiska skadorna. Göteborgsexemplet är bearbetat från en norsk värderingsstudie. Bedöm om den historiska värderingen passar det egna området och håll den åtskild från återställningskostnaden.",
   ],
   overflow: [
-    "Total bräddad avloppsvolym från områdets ledningsnät, inte enbart spillvatten.",
-    "Ange total bräddad avloppsvolym från ledningsnätet inom utredningsområdet i kubikmeter per år, inte enbart spillvattendelen. I grundfilens exempel bygger kostnaden per kubikmeter på en schablon för det bräddade vattnets sammansättning. Kontrollera att använda kostnadsvärden passar den volym och sammansättning som bedöms här.",
+    "Ange den genomsnittliga volym som bräddas under ett år, i m³/år.",
+    "Ange genomsnittlig årlig bräddad avloppsvolym från ledningsnätet inom utredningsområdet i kubikmeter per år, inte enbart spillvattendelen. I grundfilens exempel bygger kostnaden per kubikmeter på en schablon för det bräddade vattnets sammansättning. Kontrollera att använda kostnadsvärden passar den volym och sammansättning som bedöms här.",
   ],
   overflow_internal: [
     "Intern kostnad per kubikmeter bräddat avloppsvatten.",
@@ -110,7 +110,7 @@ export const help: Record<string, [string, string]> = {
   ],
   start: [
     "Analysens startår är år 0.",
-    "Alla framtida belopp diskonteras till detta år. Analysperioden måste omfatta 1–100 år och genomförandeåren ska ligga inom perioden. Nya projekts årtal är redigerbara startantaganden, inte uppgifter om ditt projekt.",
+    "Alla framtida belopp diskonteras till detta år. Analysperioden måste omfatta 1–100 år och genomförandeåren ska ligga inom perioden.",
   ],
   end: [
     "Sista året vars årliga effekter ingår i analysen.",
@@ -118,11 +118,11 @@ export const help: Record<string, [string, string]> = {
   ],
   rate: [
     "Räntan bestämmer hur framtida nyttor och kostnader värderas i dag.",
-    "Ju högre ränta, desto mindre vikt får effekter långt fram i tiden. Vid 0 % väger alla år lika. Räntan speglar antaganden om framtiden och avvägningar mellan generationer. Utgå från organisationens beslutade metod och pröva olika räntor. Appens startvärde 3 % är ett antagande, inte en aktuell myndighetsrekommendation.",
+    "Ju högre ränta, desto mindre vikt får effekter långt fram i tiden. Vid 0 % väger alla år lika. Räntan speglar antaganden om framtiden och avvägningar mellan generationer. Utgå från organisationens beslutade metod och pröva olika räntor. Förvalt värde är 3,5 %, vilket motsvarar Trafikverkets rekommendation i ASEK 8.1 för samhällsekonomiska kalkyler inom transportområdet. Räntan kan ändras utifrån projektets förutsättningar.",
   ],
   carbon: [
-    "Samhällskostnad per kg utsläppt koldioxidekvivalent.",
-    "Programmet använder samma värdering under hela analysperioden. Startvärdet 1 kr/kg CO₂e är valt för denna app och kan ändras. Värderingen kan bero på metod och politiska avvägningar. Dokumentera ert val och undersök hur en annan värdering påverkar resultatet. Grundfilens historiska prisexempel är inte aktuella rekommendationer.",
+    "ASEK är Trafikverkets analysmetod och samhällsekonomiska kalkylvärden för transportsektorn. Här används värderingen som ett antagande för VA-projektet.",
+    "Med ASEK 8.1 används tabell 14.1, koldioxidvärdering totalt, linjär, för varje utsläppsår. Beloppen är i 2019 års penningvärde; övriga kostnader behöver anges i samma prisnivå. Före 2019 och efter tabellens slutår 2105 använder programmet närmaste tabellvärde som ett eget förlängningsantagande. Avmarkera för att använda ett manuellt, fast värde för hela analysperioden.",
   ],
   seed: [
     "Styr de slumpdragningar som används i simuleringen.",
@@ -146,11 +146,11 @@ export const help: Record<string, [string, string]> = {
   ],
   trenchless_length: [
     "Längden som utförs schaktfritt, exempelvis genom infodring.",
-    "Ange meter för denna åtgärd. Noll är en platshållare och betyder att ingen sådan längd räknas med. Klimat- och trafikstödet återanvänder senast använda längdunderlag inom samma åtgärd; ändringar behöver beräknas och användas i båda stöden.",
+    "Ange meter för denna åtgärd. Ange 0 om inget schaktfritt arbete utförs. Klimat- och trafikstödet återanvänder senast använda längdunderlag inom samma åtgärd; ändringar behöver beräknas och användas i båda stöden.",
   ],
   trench_length: [
     "Längden som utförs med schakt.",
-    "Ange meter för denna åtgärd, exempelvis vid separering. Noll är en platshållare, inte ett Göteborgsexempel. Längden används tillsammans med utsläpp per meter eller arbetstakt beroende på vilket stöd du använder.",
+    "Ange meter för denna åtgärd, exempelvis vid separering. Ange 0 om inget arbete med schakt utförs. Längden används tillsammans med utsläpp per meter eller arbetstakt beroende på vilket stöd du använder.",
   ],
   trenchless_factor: [
     "Utsläpp per meter schaktfritt arbete.",
@@ -186,7 +186,7 @@ export const help: Record<string, [string, string]> = {
   ],
   next_year: [
     "Kalenderåret då den nya reningsverksinvesteringen tas i bruk.",
-    "Startvärdet 2032 är ett redigerbart appantagande, inte ett projektår från grundfilen. Ange planerat år inom analysperioden. Investeringen diskonteras till analysens startår; senare reinvesteringar tas med om de faller inom perioden.",
+    "Förvalt investeringsår är två år efter analysens startår, inom analysperioden. Ange planerat år inom analysperioden. Investeringen diskonteras till analysens startår; senare reinvesteringar tas med om de faller inom perioden.",
   ],
   building_share: [
     "Byggdelens andel av nyinvesteringen; resten är installation.",

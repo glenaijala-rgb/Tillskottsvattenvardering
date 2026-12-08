@@ -2,13 +2,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import os, json, sqlite3, threading
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .catalog import BASE, ALT, CATEGORIES, EXAMPLES, blank_project, example_project
 from .engine import calculate, validate, InputError, VERSION
 from .helpers import calculate_helper
 from .storage import Store, Conflict
+from .carbon import ASEK
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -99,6 +100,7 @@ def create_app(database=None):
             "alternative": ALT,
             "categories": CATEGORIES,
             "examples": EXAMPLES,
+            "asek": ASEK,
         }
 
     @app.get("/api/template")
@@ -169,6 +171,21 @@ def create_app(database=None):
     @app.get("/api/runs/{id}")
     def get_run(id: str):
         return store.run(id)
+
+    @app.get("/api/runs/{id}/export/{format}")
+    def export_run(id: str, format: str):
+        if format not in ("pdf", "xlsx"):
+            raise HTTPException(400, "Välj PDF eller Excel.")
+        saved_run = store.run(id)
+        if saved_run["status"] != "complete" or not saved_run["result"]:
+            raise HTTPException(409, "Beräkna ett färdigt resultat före export.")
+        from .exports import pdf_report, excel_report
+        content = pdf_report(saved_run) if format == "pdf" else excel_report(saved_run)
+        media = "application/pdf" if format == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(content, media_type=media, headers={
+            "Content-Disposition": f'attachment; filename="Tillskottsvatten-rapport-revision-{saved_run["revision"]}.{format}"',
+            "Cache-Control": "no-store",
+        })
 
     @app.post("/api/helpers/{kind}")
     def helper(kind: str, body: dict):

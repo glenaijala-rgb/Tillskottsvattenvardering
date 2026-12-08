@@ -6,8 +6,9 @@ import json
 import math
 import numpy as np
 from .catalog import BASE, ALT, CATEGORIES
+from .carbon import carbon_value, carbon_schedule, ASEK
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 class InputError(ValueError):
@@ -105,8 +106,13 @@ def validate(p):
         errors.append("Välj 1 000 eller 10 000 simuleringar.")
     for k, label in [("rate", "Diskonteringsränta"), ("carbon", "Koldioxidvärdering")]:
         errors.paths = ["analysis." + k]
+        if k == "carbon" and a.get("carbon_asek") is True:
+            continue
         if not finite(a.get(k)) or a[k] < 0 or a[k] > 1e9:
             errors.append(f"{label}: ange ett giltigt icke-negativt värde.")
+    errors.paths = ["analysis.carbon_asek"]
+    if not isinstance(a.get("carbon_asek", False), bool):
+        errors.append("Välj ASEK eller manuell koldioxidvärdering.")
     errors.paths = ["analysis.rate"]
     if finite(a.get("rate")) and a["rate"] > 100:
         errors.append("Diskonteringsränta får vara högst 100 %.")
@@ -141,6 +147,19 @@ def validate(p):
                 from .helpers import derived_parameter
 
                 recipe = item["derived"]
+                if isinstance(recipe, dict) and recipe.get("kind") == "arv":
+                    from .arv import arv_parameter
+                    try:
+                        if key not in ("arv_ground", "arv_slow", "arv_fast") or recipe.get("metric") != key:
+                            raise InputError(["Fel ARV-komponent."])
+                        if recipe.get("settings") != {k: a.get(k) for k in ("start", "end", "rate")}:
+                            raise InputError(["Analysens år eller ränta har ändrats. Uppdatera reningsverkets beräkningsstöd."])
+                        expected = arv_parameter(recipe.get("values", {}), recipe.get("settings", {}), key)
+                        if any(item.get(k) != expected[k] for k in ("low", "mode", "high")):
+                            raise InputError(["ARV-värdena stämmer inte med stödets underlag."])
+                    except (InputError, KeyError) as error:
+                        errors.extend(error.errors if isinstance(error, InputError) else ["Ofullständigt ARV-underlag."])
+                    continue
                 if (
                     not isinstance(recipe, dict)
                     or recipe.get("kind") not in ("climate", "traffic")
@@ -274,7 +293,7 @@ def calculate(p):
     n = settings["iterations"]
     r = settings["rate"] / 100
     years = settings["end"] - settings["start"]
-    carbon = settings["carbon"]
+    carbon = carbon_value(settings, settings["start"])
     small = p["small_share"] / 100
 
     # Independent, stable substreams: toggling another alternative does not alter this alternative.
@@ -283,7 +302,7 @@ def calculate(p):
             key: sample(
                 value,
                 np.random.default_rng(
-                    np.random.SeedSequence([settings["seed"], stream, i])
+                    np.random.SeedSequence([settings["seed"], stream, 1000 if value.get("derived", {}).get("kind") == "arv" else i])
                 ),
                 n,
             )
@@ -305,8 +324,11 @@ def calculate(p):
             json.dumps(original, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
         ).hexdigest(),
         "baseline": {k: summary(v) for k, v in before.items()},
+        "annual_reference_year": settings["start"],
+        "carbon_schedule": carbon_schedule(settings),
+        "carbon_method": ASEK if settings.get("carbon_asek") else {"method": "Manuellt fast värde", "value": carbon},
         "alternatives": [],
-        "method_note": "Byggår inkluderar start och slut. Årlig nytta börjar året efter byggslut, till och med analysens slutår. Resultat jämförs med nuläget. Oberoende PERT-parametrar, gemensamt nuläge. ARV-hjälpens överförda värden är fasta P50.",
+        "method_note": "Byggår inkluderar start och slut. Årlig nytta börjar året efter byggslut, till och med analysens slutår. Resultat jämförs med nuläget. Oberoende PERT-parametrar, gemensamt nuläge. ARV-hjälpens kopplade gammafördelning följer med i simuleringen.",
         "validation_note": "Excel-jämförelsen är ännu inte slutligt godkänd. Se verifieringsrapporten.",
     }
     for index, alt in enumerate(p["alternatives"]):
@@ -344,27 +366,37 @@ def calculate(p):
             "construction_co2": v["construction_co2"] * carbon,
             "traffic": v["traffic"],
         }
-        annual_b = sum(benefits.values())
         annual_c = sum(costs.values())
-        build = sum(construction.values())
         pv_b = np.zeros(n)
         pv_c = np.zeros(n)
         annual = []
-        operating_factor = 0.0
-        building_factor = 0.0
         duration = alt["end"] - alt["start"] + 1
+        pv_b_categories = {k: np.zeros(n) for k in benefits}
+        pv_c_categories = {k: np.zeros(n) for k in (*costs, *construction)}
+        climate_kg = {
+            "treatment_co2": v["volume_reduction"] * b["treatment_co2"],
+            "pumping_co2": v["volume_reduction"] * b["energy"] * b["electricity_co2"],
+        }
         for year in range(settings["start"], settings["end"] + 1):
             factor = (1 + r) ** (-(year - settings["start"]))
             active = year > alt["end"]
             building = alt["start"] <= year <= alt["end"]
-            this_b = annual_b if active else np.zeros(n)
+            year_carbon = carbon_value(settings, year)
+            year_b = dict(benefits)
+            year_b.update({k: kg * year_carbon for k, kg in climate_kg.items()})
+            year_build = dict(construction, construction_co2=v["construction_co2"] * year_carbon)
+            this_b = sum(year_b.values()) if active else np.zeros(n)
             this_c = (annual_c if active else np.zeros(n)) + (
-                build / duration if building else 0
+                sum(year_build.values()) / duration if building else 0
             )
+            for key, value in year_b.items():
+                pv_b_categories[key] += value * factor * active
+            for key, value in costs.items():
+                pv_c_categories[key] += value * factor * active
+            for key, value in year_build.items():
+                pv_c_categories[key] += value * factor * building / duration
             pv_b += this_b * factor
             pv_c += this_c * factor
-            operating_factor += factor * active
-            building_factor += factor * building / duration
             annual.append(
                 {
                     "year": year,
@@ -389,13 +421,10 @@ def calculate(p):
                 "annual_costs": {k: summary(x) for k, x in costs.items()},
                 "construction": {k: summary(x) for k, x in construction.items()},
                 "pv_benefit_categories": {
-                    k: summary(x * operating_factor) for k, x in benefits.items()
+                    k: summary(x) for k, x in pv_b_categories.items()
                 },
                 "pv_cost_categories": {
-                    **{k: summary(x * operating_factor) for k, x in costs.items()},
-                    **{
-                        k: summary(x * building_factor) for k, x in construction.items()
-                    },
+                    k: summary(x) for k, x in pv_c_categories.items()
                 },
                 "annual": annual,
             }

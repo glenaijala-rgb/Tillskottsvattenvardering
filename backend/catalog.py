@@ -1,5 +1,8 @@
 """Stable parameter keys, Swedish labels and units, traced to the source workbook."""
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 BASE = [
     ("volume", "Volym tillskottsvatten", "m³/år", "Volymer", 14),
     ("treatment", "Rening – kommunens utgift", "kr/m³", "Rening", 17),
@@ -45,7 +48,7 @@ BASE = [
         "Källaröversvämningar",
         35,
     ),
-    ("overflow", "Bräddad avloppsvolym", "m³/år", "Bräddning", 38),
+    ("overflow", "Genomsnittlig bräddvolym per år", "m³/år", "Bräddning", 38),
     ("overflow_internal", "Intern kostnad bräddning", "kr/m³", "Bräddning", 39),
     ("overflow_external", "Extern kostnad bräddning", "kr/m³", "Bräddning", 40),
     ("other", "Övriga kostnader i nuläget", "kr/år", "Övrigt", 43),
@@ -60,9 +63,9 @@ ALT = [
         13,
     ),
     ("traffic", "Total trafikkostnad under byggnation", "kr", "Byggnation", 16),
-    ("renewal", "Nytta av minskat förnyelsebehov", "kr/år", "Efter åtgärd", 17),
-    ("other_cost", "Övriga kostnader efter åtgärd", "kr/år", "Efter åtgärd", 18),
-    ("other_benefit", "Övriga nyttor efter åtgärd", "kr/år", "Efter åtgärd", 19),
+    ("renewal", "Nytta av minskat förnyelsebehov", "kr/år", "Övrigt", 17),
+    ("other_cost", "Övriga kostnader efter åtgärd", "kr/år", "Övrigt", 18),
+    ("other_benefit", "Övriga nyttor efter åtgärd", "kr/år", "Övrigt", 19),
     ("volume_reduction", "Minskning tillskottsvatten", "m³/år", "Effekter", 22),
     ("flood_reduction", "Minskning källaröversvämningar", "st/år", "Effekter", 26),
     ("overflow_reduction", "Minskning bräddning", "m³/år", "Effekter", 27),
@@ -104,14 +107,16 @@ def parameter(value=None):
 
 
 def blank_project():
-    return {
+    start = datetime.now(ZoneInfo("Europe/Stockholm")).year + 1
+    p = {
         "name": "Nytt värderingsprojekt",
         "area": "",
         "notes": "",
         "analysis": {
-            "start": 2030,
-            "end": 2040,
-            "rate": 3.0,
+            "start": start,
+            "end": start + 100,
+            "rate": 3.5,
+            "carbon_asek": True,
             "carbon": 1.0,
             "seed": 20260917,
             "iterations": 1000,
@@ -128,8 +133,8 @@ def blank_project():
                 "id": str(i),
                 "name": f"Åtgärd {i}",
                 "active": i == 1,
-                "start": 2031,
-                "end": 2032,
+                "start": start,
+                "end": start + 1,
                 "shares": [100.0, 0.0, 0.0],
                 "params": {x[0]: parameter() for x in ALT},
             }
@@ -137,15 +142,32 @@ def blank_project():
         ],
         "helpers": [],
     }
+    from .arv import default_arv
+    from .helpers import calculate_helper
+    values = default_arv(p["analysis"])
+    result = calculate_helper("arv", values, p["analysis"])
+    for key, value in result["apply"].items():
+        p["baseline"][key] = dict(value, source="Beräkningshjälp: Investering reningsverk", note=result["note"])
+    p["helpers"].append(dict(kind="arv", target="baseline", values=values, result=result))
+    p["baseline"]["other"]["excluded"] = True
+    for alt in p["alternatives"]:
+        for key in ("renewal", "other_cost", "other_benefit"):
+            alt["params"][key]["excluded"] = True
+    return p
 
 
 def example_project():
     p = blank_project()
     p["name"] = "Typfall – endast rening"
     p["notes"] = "Syntetiskt testfall T02. Inga verkliga projektdata."
-    p["analysis"]["carbon"] = 4
+    p["analysis"].update(start=2030, end=2040, rate=3.0, carbon=4, carbon_asek=False)
+    p["helpers"] = []
+    for alt in p["alternatives"]:
+        alt.update(start=2031, end=2032)
     for group in [p["baseline"]] + [a["params"] for a in p["alternatives"]]:
         for item in group.values():
+            item.pop("derived", None)
+            item.pop("excluded", None)
             item.update(low=None, mode=0, high=None, source="Syntetiskt typfall T02", note="")
     p["baseline"]["volume"]["mode"] = 1000
     p["baseline"]["treatment"]["mode"] = 2
